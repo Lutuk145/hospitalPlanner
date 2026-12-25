@@ -19,8 +19,8 @@ BASE = {
     "name": "test",
     "start": "2027-01-04",
     "days": 14,
-    "shifts": [{"name": "denni", "start": "07:00"}, {"name": "nocni", "start": "19:00"}],
-    "doctors": [{"name": "Adam", "qualifications": ["chirurgie"]}, {"name": "Eva"}],
+    "shifts": [{"name": "day", "start": "07:00"}, {"name": "night", "start": "19:00"}],
+    "doctors": [{"name": "Adam", "qualifications": ["surgery"]}, {"name": "Eva"}],
     "demand": [{"doctors": 1}],
 }
 """Smallest valid configuration. Starts on Monday and covers two weeks."""
@@ -70,15 +70,15 @@ class DemandTest(unittest.TestCase):
     def test_later_entry_overrides(self):
         """The weekend entry replaces the general one, other days keep it."""
         config = parse(changed(demand=[
-            {"doctors": 2}, {"doctors": 1, "shifts": ["denni"], "days": {"weekdays": ["sat"]}}]))
-        self.assertEqual(config.demand_for(5, "denni").doctors, 1)
-        self.assertEqual(config.demand_for(5, "nocni").doctors, 2)
-        self.assertEqual(config.demand_for(4, "denni").doctors, 2)
+            {"doctors": 2}, {"doctors": 1, "shifts": ["day"], "days": {"weekdays": ["sat"]}}]))
+        self.assertEqual(config.demand_for(5, "day").doctors, 1)
+        self.assertEqual(config.demand_for(5, "night").doctors, 2)
+        self.assertEqual(config.demand_for(4, "day").doctors, 2)
 
     def test_unstaffed_shift(self):
         """A shift without a matching entry has no demand."""
-        config = parse(changed(demand=[{"doctors": 1, "shifts": ["denni"]}]))
-        self.assertIsNone(config.demand_for(0, "nocni"))
+        config = parse(changed(demand=[{"doctors": 1, "shifts": ["day"]}]))
+        self.assertIsNone(config.demand_for(0, "night"))
 
 
 class InvalidConfigTest(unittest.TestCase):
@@ -97,14 +97,14 @@ class InvalidConfigTest(unittest.TestCase):
             ({"type": "count"}, "min"),
             ({"type": "count", "max": None}, "max"),
             ({"type": "count", "max": True}, "max"),
-            ({"type": "count", "min": 3, "max": 1}, "větší"),
+            ({"type": "count", "min": 3, "max": 1}, "greater"),
             ({"type": "count", "max": 1, "period": "month"}, "period"),
             ({"type": "count", "max": 1, "doctors": ["Karel"]}, "Karel"),
             ({"type": "count", "max": 1, "doctors": []}, "doctors"),
-            ({"type": "count", "max": 1, "days": {"weekdays": ["pondeli"]}}, "pondeli"),
+            ({"type": "count", "max": 1, "days": {"weekdays": ["monday"]}}, "monday"),
             ({"type": "count", "max": 1, "days": {"from": "2027-01-09", "to": "2027-01-05"}}, "from"),
-            ({"type": "succession", "first": ["nocni"], "next": "denni"}, "first"),
-            ({"type": "not_together", "doctors": ["Adam", "Adam"]}, "dva"),
+            ({"type": "succession", "first": ["night"], "next": "day"}, "first"),
+            ({"type": "not_together", "doctors": ["Adam", "Adam"]}, "two"),
             ({"type": "only_with", "doctors": ["Adam"], "with": ["Adam"]}, "with"),
             ({"type": "unknown"}, "type"),
             ("text", "type"),
@@ -118,13 +118,13 @@ class InvalidConfigTest(unittest.TestCase):
         cases = [
             ({"days": 0}, "days"),
             ({"days": None}, "days"),
-            ({"start": "4.1.2027"}, "RRRR-MM-DD"),
-            ({"doctors": []}, "prázdný"),
-            ({"doctors": [{"name": "Eva"}, {"name": "Eva"}]}, "vícekrát"),
-            ({"shifts": [{"name": "denni", "start": "25:00"}]}, "HH:MM"),
-            ({"demand": []}, "prázdný"),
-            ({"demand": [{"doctors": 1, "qualified": {"chirurgie": 2}}]}, "chirurgie"),
-            ({"demand": [{"doctors": 1, "qualified": {"kardiologie": 1}}]}, "kardiologie"),
+            ({"start": "4.1.2027"}, "YYYY-MM-DD"),
+            ({"doctors": []}, "empty"),
+            ({"doctors": [{"name": "Eva"}, {"name": "Eva"}]}, "more than once"),
+            ({"shifts": [{"name": "day", "start": "25:00"}]}, "HH:MM"),
+            ({"demand": []}, "empty"),
+            ({"demand": [{"doctors": 1, "qualified": {"surgery": 2}}]}, "surgery"),
+            ({"demand": [{"doctors": 1, "qualified": {"cardiology": 1}}]}, "cardiology"),
             ({"run": {"mode": "fast"}}, "mode"),
             ({"run": {"limit": None}}, "limit"),
             ({"run": {"processes": 1000}}, "processes"),
@@ -157,7 +157,7 @@ class LoadTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "config.json"
             self.assertRaises(ConfigError, load, path)
-            for content in (b"{", '{"name": "služby"}'.encode("cp1250")):
+            for content in (b"{", '{"name": "Jiří"}'.encode("cp1250")):
                 path.write_bytes(content)
                 self.assertRaises(ConfigError, load, path)
 

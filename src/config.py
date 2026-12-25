@@ -177,9 +177,9 @@ def _check_fields(data, required, optional):
     :raises ConfigError: listing every missing and unknown field, or when data is not an object
     """
     if not isinstance(data, dict):
-        raise ConfigError(["očekává se objekt ve složených závorkách { }."])
-    errors = [f"chybí položka „{key}“." for key in sorted(required - data.keys())]
-    errors += [f"neznámá položka „{key}“." for key in sorted(data.keys() - required - optional)]
+        raise ConfigError(["expected an object in braces { }."])
+    errors = [f"missing field '{key}'." for key in sorted(required - data.keys())]
+    errors += [f"unknown field '{key}'." for key in sorted(data.keys() - required - optional)]
     if errors:
         raise ConfigError(errors)
 
@@ -199,8 +199,8 @@ def _integer(data, key, low, high=None, default=None):
         return default
     value = data[key]
     if type(value) is not int or value < low or (high is not None and value > high):
-        limit = f"od {low} do {high}" if high is not None else f"alespoň {low}"
-        raise ConfigError([f"„{key}“ musí být celé číslo {limit}."])
+        limit = f"from {low} to {high}" if high is not None else f"of at least {low}"
+        raise ConfigError([f"'{key}' must be a whole number {limit}."])
     return value
 
 
@@ -215,7 +215,7 @@ def _text(data, key):
     """
     value = data[key]
     if not isinstance(value, str) or not value.strip():
-        raise ConfigError([f"„{key}“ musí být neprázdný text."])
+        raise ConfigError([f"'{key}' must be a non-empty text."])
     return value.strip()
 
 
@@ -232,11 +232,11 @@ def _choices(data, key, allowed):
         return tuple(allowed)
     values = data[key]
     if not isinstance(values, list) or not values:
-        raise ConfigError([f"„{key}“ musí být neprázdný seznam v hranatých závorkách [ ]."])
+        raise ConfigError([f"'{key}' must be a non-empty list in brackets [ ]."])
     unknown = [str(value) for value in values if value not in allowed]
     if unknown:
         known = ", ".join(str(value) for value in allowed)
-        raise ConfigError([f"„{key}“ obsahuje neznámou hodnotu: {', '.join(unknown)}. Povolené: {known}."])
+        raise ConfigError([f"'{key}' contains an unknown value: {', '.join(unknown)}. Allowed: {known}."])
     return tuple(dict.fromkeys(values))
 
 
@@ -251,7 +251,7 @@ def _date(value, key):
     try:
         return datetime.strptime(value, "%Y-%m-%d").date()
     except (TypeError, ValueError):
-        raise ConfigError([f"„{key}“ musí být datum ve tvaru RRRR-MM-DD."]) from None
+        raise ConfigError([f"'{key}' must be a date in the form YYYY-MM-DD."]) from None
 
 
 def _select_days(selector, start, length):
@@ -274,11 +274,11 @@ def _select_days(selector, start, length):
     first = _date(selector["from"], "from") if "from" in selector else start
     last = _date(selector["to"], "to") if "to" in selector else end
     if first > last:
-        raise ConfigError(["„from“ je později než „to“."])
+        raise ConfigError(["'from' is later than 'to'."])
     dates = None
     if "dates" in selector:
         if not isinstance(selector["dates"], list) or not selector["dates"]:
-            raise ConfigError(["„dates“ musí být neprázdný seznam v hranatých závorkách [ ]."])
+            raise ConfigError(["'dates' must be a non-empty list in brackets [ ]."])
         dates = [_date(value, "dates") for value in selector["dates"]]
     excluded = _select_days(selector["except"], start, length) if "except" in selector else frozenset()
     selected = set()
@@ -301,7 +301,7 @@ def _parse_shift(data):
     try:
         start = datetime.strptime(data["start"], "%H:%M").time()
     except (TypeError, ValueError):
-        raise ConfigError(["„start“ musí být čas ve tvaru HH:MM."]) from None
+        raise ConfigError(["'start' must be a time in the form HH:MM."]) from None
     return Shift(_text(data, "name"), start, _integer(data, "hours", 1, 24, 12))
 
 
@@ -315,7 +315,7 @@ def _parse_doctor(data):
     _check_fields(data, {"name"}, {"qualifications"})
     qualifications = data.get("qualifications", [])
     if not isinstance(qualifications, list) or not all(isinstance(item, str) for item in qualifications):
-        raise ConfigError(["„qualifications“ musí být seznam textů."])
+        raise ConfigError(["'qualifications' must be a list of texts."])
     return Doctor(_text(data, "name"), tuple(qualifications))
 
 
@@ -334,10 +334,10 @@ def _parse_demand(data, start, length, shifts, doctors):
     headcount = _integer(data, "doctors", 0)
     qualified = data.get("qualified", {})
     if not isinstance(qualified, dict):
-        raise ConfigError(["„qualified“ musí být objekt, například {\"chirurgie\": 1}."])
+        raise ConfigError(["'qualified' must be an object, for example {\"surgery\": 1}."])
     for name in qualified:
         if not any(name in doctor.qualifications for doctor in doctors):
-            raise ConfigError([f"kvalifikaci „{name}“ nemá žádný lékař."])
+            raise ConfigError([f"no doctor has the qualification '{name}'."])
         _integer(qualified, name, 1, headcount)
     days = _select_days(data.get("days"), start, length)
     return Demand(_choices(data, "shifts", shifts), days, headcount, qualified)
@@ -356,7 +356,7 @@ def _parse_rule(data, start, length, shifts, doctors):
     """
     kind = data.get("type") if isinstance(data, dict) else None
     if not isinstance(kind, str) or kind not in RULE_FIELDS:
-        raise ConfigError([f"„type“ musí být jeden z typů: {', '.join(RULE_FIELDS)}."])
+        raise ConfigError([f"'type' must be one of: {', '.join(RULE_FIELDS)}."])
     required, optional = RULE_FIELDS[kind]
     _check_fields(data, required | {"type"}, optional)
     rule = Rule(
@@ -372,17 +372,17 @@ def _parse_rule(data, start, length, shifts, doctors):
         next_shift=data.get("next"),
     )
     if rule.period not in PERIODS:
-        raise ConfigError([f"„period“ musí být: {', '.join(PERIODS)}."])
+        raise ConfigError([f"'period' must be one of: {', '.join(PERIODS)}."])
     if kind == "count" and rule.min is None and rule.max is None:
-        raise ConfigError(["pravidlo count potřebuje „min“ nebo „max“."])
+        raise ConfigError(["a count rule needs 'min' or 'max'."])
     if rule.min is not None and rule.max is not None and rule.min > rule.max:
-        raise ConfigError(["„min“ je větší než „max“."])
+        raise ConfigError(["'min' is greater than 'max'."])
     if kind == "succession" and (rule.first not in shifts or rule.next_shift not in shifts):
-        raise ConfigError([f"„first“ a „next“ musí být názvy služeb: {', '.join(shifts)}."])
+        raise ConfigError([f"'first' and 'next' must be shift names: {', '.join(shifts)}."])
     if kind == "not_together" and len(rule.doctors) < 2:
-        raise ConfigError(["pravidlo not_together potřebuje alespoň dva různé lékaře."])
+        raise ConfigError(["a not_together rule needs at least two different doctors."])
     if kind == "only_with" and set(rule.doctors) & set(rule.partners):
-        raise ConfigError(["lékař nemůže být v „doctors“ a zároveň v „with“."])
+        raise ConfigError(["a doctor cannot be in both 'doctors' and 'with'."])
     return rule
 
 
@@ -398,7 +398,7 @@ def _parse_run(data):
     _check_fields(data, set(), {"mode", "limit", "timeout", "processes", "stored"})
     mode = data.get("mode", "all")
     if mode not in MODES:
-        raise ConfigError([f"„mode“ musí být: {', '.join(MODES)}."])
+        raise ConfigError([f"'mode' must be one of: {', '.join(MODES)}."])
     return RunOptions(
         mode=mode,
         limit=_integer(data, "limit", 1, default=1),
@@ -421,7 +421,7 @@ def _parse_items(data, key, parse_item, errors):
     """
     items = data.get(key, [])
     if not isinstance(items, list):
-        errors.append(f"{key}: očekává se seznam v hranatých závorkách [ ].")
+        errors.append(f"{key}: expected a list in brackets [ ].")
         return ()
     parsed = []
     for number, item in enumerate(items, 1):
@@ -444,9 +444,9 @@ def _check_unique(items, key, errors):
     """
     names = [item.name for item in items]
     if not names and not errors:
-        errors.append(f"{key}: seznam je prázdný.")
+        errors.append(f"{key}: the list is empty.")
     for name in sorted({name for name in names if names.count(name) > 1}):
-        errors.append(f"{key}: jméno „{name}“ je použité vícekrát.")
+        errors.append(f"{key}: the name '{name}' is used more than once.")
 
 
 def parse(raw):
@@ -476,7 +476,7 @@ def parse(raw):
     rules = _parse_items(
         raw, "rules", lambda item: _parse_rule(item, start, length, shift_names, doctor_names), errors)
     if not demand and not errors:
-        errors.append("demand: seznam je prázdný.")
+        errors.append("demand: the list is empty.")
     run = None
     try:
         run = _parse_run(raw.get("run", {}))
@@ -484,7 +484,7 @@ def parse(raw):
         errors.extend(f"run: {message}" for message in error.errors)
     if errors:
         raise ConfigError(errors)
-    warnings = [f"{key} {number}: vybrané dny neleží v plánovaném období, položka nemá žádný účinek."
+    warnings = [f"{key} {number}: no selected day lies in the planning period, the item has no effect."
                 for key, items in (("demand", demand), ("rules", rules))
                 for number, item in enumerate(items, 1) if not item.days]
     return Config(name, start, length, shifts, doctors, demand, rules, run, tuple(warnings))
@@ -501,10 +501,10 @@ def load(path):
         with open(path, encoding="utf-8-sig") as file:
             raw = json.load(file)
     except OSError as error:
-        raise ConfigError([f"soubor {path} nejde otevřít: {error.strerror}."]) from None
+        raise ConfigError([f"file {path} cannot be opened: {error.strerror}."]) from None
     except UnicodeDecodeError:
-        raise ConfigError([f"soubor {path} není v kódování UTF-8."]) from None
+        raise ConfigError([f"file {path} is not encoded in UTF-8."]) from None
     except json.JSONDecodeError as error:
-        raise ConfigError([f"soubor {path} není platný JSON, řádek {error.lineno}, "
-                           f"sloupec {error.colno}: {error.msg}."]) from None
+        raise ConfigError([f"file {path} is not valid JSON, line {error.lineno}, "
+                           f"column {error.colno}: {error.msg}."]) from None
     return parse(raw)

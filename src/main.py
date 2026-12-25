@@ -6,7 +6,7 @@ from pathlib import Path
 from config import ConfigError, load
 from describe import describe_config
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 """Application version, raised with every finished stage."""
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config" / "VO1.json"
@@ -20,11 +20,11 @@ def main():
     """
     sys.stdout.reconfigure(encoding="utf-8")
     path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_CONFIG
-    print(f"Plánovač služeb {VERSION}\n")
+    print(f"Hospital shift planner {VERSION}\n")
     try:
         config = load(path)
     except ConfigError as error:
-        print("Zadání obsahuje chyby:")
+        print("The configuration contains errors:")
         for message in error.errors:
             print(f"  - {message}")
         return 1

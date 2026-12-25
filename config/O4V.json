@@ -1,30 +1,30 @@
 {
-  "name": "O4V - Změny v průběhu plánovaného období",
+  "name": "O4V - Changes during the planning period",
   "start": "2027-02-01",
   "days": 28,
   "shifts": [
-    {"name": "denni", "start": "07:00", "hours": 12},
-    {"name": "nocni", "start": "19:00", "hours": 12}
+    {"name": "day", "start": "07:00", "hours": 12},
+    {"name": "night", "start": "19:00", "hours": 12}
   ],
   "doctors": [
     {"name": "Adam"}, {"name": "Barbora"}, {"name": "Cyril"}, {"name": "David"}, {"name": "Eva"},
     {"name": "Filip"}, {"name": "Gabriela"}, {"name": "Hana"}, {"name": "Ivan"}, {"name": "Jana"}
   ],
   "demand": [
-    {"shifts": ["denni"], "doctors": 3},
-    {"shifts": ["denni"], "days": {"weekdays": ["sat", "sun"]}, "doctors": 2},
-    {"shifts": ["nocni"], "doctors": 2}
+    {"shifts": ["day"], "doctors": 3},
+    {"shifts": ["day"], "days": {"weekdays": ["sat", "sun"]}, "doctors": 2},
+    {"shifts": ["night"], "doctors": 2}
   ],
   "rules": [
     {"type": "count", "doctors": ["Adam"], "days": {"weeks": [2]}, "max": 0},
     {"type": "count", "doctors": ["Barbora"], "days": {"weekdays": ["mon"], "except": {"weeks": [4]}}, "max": 0},
-    {"type": "count", "doctors": ["Cyril"], "shifts": ["nocni"], "days": {"weeks": [1, 2]}, "max": 0},
+    {"type": "count", "doctors": ["Cyril"], "shifts": ["night"], "days": {"weeks": [1, 2]}, "max": 0},
     {"type": "count", "doctors": ["David"], "max": 8},
     {"type": "not_together", "doctors": ["Eva", "Filip"], "days": {"weekdays": ["mon", "tue", "wed", "thu", "fri"]}},
     {"type": "consecutive", "doctors": ["Gabriela"], "max": 3},
-    {"type": "count", "doctors": ["Hana"], "shifts": ["denni"], "period": "week", "min": 1},
-    {"type": "preference", "doctors": ["Ivan"], "shifts": ["nocni"]},
-    {"type": "preference", "doctors": ["Jana"], "shifts": ["denni"]},
+    {"type": "count", "doctors": ["Hana"], "shifts": ["day"], "period": "week", "min": 1},
+    {"type": "preference", "doctors": ["Ivan"], "shifts": ["night"]},
+    {"type": "preference", "doctors": ["Jana"], "shifts": ["day"]},
     {"type": "count", "period": "day", "max": 1}
   ],
   "run": {"mode": "limit", "limit": 1}

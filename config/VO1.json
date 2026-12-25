@@ -1,10 +1,10 @@
 {
-  "name": "VO1 - Jednoduché plánování",
+  "name": "VO1 - Simple planning",
   "start": "2027-01-04",
   "days": 2,
   "shifts": [
-    {"name": "denni", "start": "07:00", "hours": 12},
-    {"name": "nocni", "start": "19:00", "hours": 12}
+    {"name": "day", "start": "07:00", "hours": 12},
+    {"name": "night", "start": "19:00", "hours": 12}
   ],
   "doctors": [{"name": "Adam"}, {"name": "Barbora"}],
   "demand": [{"doctors": 1}],

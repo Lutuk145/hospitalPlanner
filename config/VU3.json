@@ -1,30 +1,30 @@
 {
-  "name": "VU3 - Kvalifikace a vztahy mezi lékaři",
+  "name": "VU3 - Qualifications and relations between doctors",
   "start": "2027-01-04",
   "days": 7,
   "shifts": [
-    {"name": "denni", "start": "07:00", "hours": 12},
-    {"name": "nocni", "start": "19:00", "hours": 12}
+    {"name": "day", "start": "07:00", "hours": 12},
+    {"name": "night", "start": "19:00", "hours": 12}
   ],
   "doctors": [
-    {"name": "Adam", "qualifications": ["chirurgie"]},
-    {"name": "Barbora", "qualifications": ["chirurgie"]},
-    {"name": "Cyril", "qualifications": ["chirurgie"]},
+    {"name": "Adam", "qualifications": ["surgery"]},
+    {"name": "Barbora", "qualifications": ["surgery"]},
+    {"name": "Cyril", "qualifications": ["surgery"]},
     {"name": "David"},
     {"name": "Eva"},
     {"name": "Filip"},
-    {"name": "Gabriela", "qualifications": ["chirurgie", "intenzivní medicína"]},
-    {"name": "Hana", "qualifications": ["anesteziologie"]}
+    {"name": "Gabriela", "qualifications": ["surgery", "intensive care"]},
+    {"name": "Hana", "qualifications": ["anesthesiology"]}
   ],
-  "demand": [{"doctors": 2, "qualified": {"chirurgie": 1}}],
+  "demand": [{"doctors": 2, "qualified": {"surgery": 1}}],
   "rules": [
     {"type": "count", "period": "day", "max": 1},
     {"type": "only_with", "doctors": ["David"], "with": ["Adam", "Gabriela"]},
     {"type": "not_together", "doctors": ["Barbora", "Cyril"]},
     {"type": "count", "doctors": ["Eva"], "days": {"weekdays": ["tue", "thu"]}, "max": 0},
     {"type": "count", "doctors": ["Filip"], "days": {"weekdays": ["sat", "sun"]}, "max": 0},
-    {"type": "consecutive", "doctors": ["Gabriela"], "shifts": ["nocni"], "max": 1},
-    {"type": "count", "doctors": ["Hana"], "shifts": ["nocni"], "max": 0}
+    {"type": "consecutive", "doctors": ["Gabriela"], "shifts": ["night"], "max": 1},
+    {"type": "count", "doctors": ["Hana"], "shifts": ["night"], "max": 0}
   ],
   "run": {"mode": "limit", "limit": 10}
 }

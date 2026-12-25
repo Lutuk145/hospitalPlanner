@@ -1,10 +1,10 @@
 {
-  "name": "R5X - Nedostatek personálu",
+  "name": "R5X - Staff shortage",
   "start": "2027-01-04",
   "days": 7,
   "shifts": [
-    {"name": "denni", "start": "07:00", "hours": 12},
-    {"name": "nocni", "start": "19:00", "hours": 12}
+    {"name": "day", "start": "07:00", "hours": 12},
+    {"name": "night", "start": "19:00", "hours": 12}
   ],
   "doctors": [
     {"name": "Adam"}, {"name": "Barbora"}, {"name": "Cyril"}, {"name": "David"}, {"name": "Eva"}, {"name": "Filip"}
