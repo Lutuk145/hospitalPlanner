@@ -1,6 +1,7 @@
 """Backtracking search for admissible rosters in a single process."""
 
 import random
+from collections import Counter
 from itertools import combinations
 
 from config import week_number
@@ -8,6 +9,9 @@ from describe import format_date
 
 HEARTBEAT = 1000
 """Number of placed teams between two heartbeats of the search."""
+
+UNWANTED_LOAD = 2
+"""Extra load of a doctor in a slot against their preference, in shifts. Affects only the order of teams."""
 
 
 class Solver:
@@ -28,9 +32,13 @@ class Solver:
                       if (demand := config.demand_for(day, shift.name)) and demand.doctors > 0]
         self.teams = [self._prepare_teams(day, shift) for day, shift in self.slots]
         self.doctors = [{doctor for team in teams for doctor in team} for teams in self.teams]
+        self.unwanted = [self._unwanted_doctors(day, shift) for day, shift in self.slots]
         self.roster = [()] * len(self.slots)
+        self.worked = Counter()
         self.counts = []
         self.maximums = []
+        self.limit_slots = []
+        self.limit_minimums = []
         self.unreachable = []
         self.limits = [{doctor: [] for doctor in doctors} for doctors in self.doctors]
         self.chains = [{doctor: [] for doctor in doctors} for doctors in self.doctors]
@@ -45,9 +53,8 @@ class Solver:
     def _prepare_teams(self, day, shift):
         """List the teams that satisfy the demand and all rules of a single slot.
 
-        The order is shuffled with a fixed seed, so that work spreads among doctors and every run is identical.
-        Teams with fewer doctors working against their preference come first.
-        Matching a preference is not rewarded, otherwise the doctor would get every preferred shift.
+        The order is shuffled with a fixed seed. Equally loaded teams are then not tried in alphabetical order
+        and every run is identical.
         """
         demand = self.config.demand_for(day, shift)
         rules = [rule for rule in self.config.rules if day in rule.days and shift in rule.shifts]
@@ -60,9 +67,12 @@ class Solver:
             if qualified and all(self._team_respects(rule, team) for rule in rules):
                 teams.append(team)
         random.Random(f"{day} {shift}").shuffle(teams)
-        wishes = [rule for rule in self.config.rules if rule.type == "preference" and rule not in rules]
-        teams.sort(key=lambda team: sum(doctor in rule.doctors for rule in wishes for doctor in team))
         return teams
+
+    def _unwanted_doctors(self, day, shift):
+        """Return the set of doctors whose preference does not include the slot."""
+        return {doctor for rule in self.config.rules if rule.type == "preference"
+                and not (day in rule.days and shift in rule.shifts) for doctor in rule.doctors}
 
     @staticmethod
     def _team_respects(rule, team):
@@ -74,6 +84,17 @@ class Solver:
             return not listed or any(doctor in rule.partners for doctor in team)
         return True
 
+    def _period(self, day, period):
+        """Return the number of the day, week or whole period that contains a day."""
+        return {"day": day, "week": week_number(self.config.start, day), "whole": 0}[period]
+
+    def _split(self, slots, period):
+        """Group slots by day, week or whole period. Returns a dict of period number to a list of slots."""
+        groups = {}
+        for slot in slots:
+            groups.setdefault(self._period(self.slots[slot][0], period), []).append(slot)
+        return groups
+
     def _add_limits(self, number, rule, doctor):
         """Create one counter for each day, week or whole period of a count rule.
 
@@ -84,8 +105,7 @@ class Solver:
         """
         periods = {}
         for day in sorted(rule.days):
-            key = {"day": day, "week": week_number(self.config.start, day), "whole": 0}[rule.period]
-            periods.setdefault(key, []).extend(
+            periods.setdefault(self._period(day, rule.period), []).extend(
                 slot for slot, (slot_day, shift) in enumerate(self.slots)
                 if slot_day == day and shift in rule.shifts and doctor in self.doctors[slot])
         for slots in periods.values():
@@ -93,6 +113,8 @@ class Solver:
             minimum = rule.min or 0
             self.counts.append(0)
             self.maximums.append(len(slots) if rule.max is None else rule.max)
+            self.limit_slots.append(frozenset(slots))
+            self.limit_minimums.append(minimum)
             if minimum > len(slots):
                 self.unreachable.append(
                     f"rule {number}: {doctor} needs {minimum} shifts, but only {len(slots)} are possible.")
@@ -132,11 +154,21 @@ class Solver:
         return True
 
     def _available_teams(self, slot):
-        """Yield the teams whose members can all work in the slot."""
+        """Yield the teams whose members can all work in the slot, the least loaded team first.
+
+        The load of a doctor is the number of their shifts so far, with shifts of the same type counted twice.
+        Without this order the doctors at the front would use up their limits early
+        and the search would get stuck near the end of the period.
+        The last slot is not sorted, the order cannot matter there and most of the time is spent in it.
+        """
         available = {doctor for doctor in self.doctors[slot] if self._can_work(slot, doctor)}
-        for team in self.teams[slot]:
-            if available.issuperset(team):
-                yield team
+        teams = [team for team in self.teams[slot] if available.issuperset(team)]
+        if slot < len(self.slots) - 1:
+            shift = self.slots[slot][1]
+            load = {doctor: self.worked[doctor] + self.worked[doctor, shift]
+                    + (UNWANTED_LOAD if doctor in self.unwanted[slot] else 0) for doctor in available}
+            teams.sort(key=lambda team: sum(load[doctor] for doctor in team))
+        yield from teams
 
     def _place(self, slot, team, change):
         """Write a team to the roster and add change to the counters of its members.
@@ -145,6 +177,8 @@ class Solver:
         :param change: 1 when placing, -1 when clearing
         """
         for doctor in team or self.roster[slot]:
+            self.worked[doctor] += change
+            self.worked[doctor, self.slots[slot][1]] += change
             for limit in self.limits[slot][doctor]:
                 self.counts[limit] += change
         self.roster[slot] = team
@@ -191,12 +225,12 @@ class Solver:
     def obstacles(self):
         """Find simple reasons why no roster can exist.
 
-        Reports minimums that cannot be reached, days that cannot be staffed even on their own
-        and, when there are none, pairs of neighbouring days that cannot be staffed.
+        Reports minimums that cannot be reached and a week or period with too few doctors for its shifts.
+        Then days that cannot be staffed even on their own and, when there are none, pairs of neighbouring days.
 
         :return: list of messages, empty when no such reason was found
         """
-        found = list(self.unreachable)
+        found = list(self.unreachable) + self._shortage()
         for width in (1, 2):
             for day in range(self.config.days - width + 1):
                 window = [slot for slot, (slot_day, _) in enumerate(self.slots) if day <= slot_day < day + width]
@@ -206,6 +240,62 @@ class Solver:
             if found:
                 break
         return found
+
+    def _shortage(self):
+        """Compare the needed number of doctors with the number the doctors can cover.
+
+        Checked for each week and the whole period, for all shifts and each shift type,
+        for all doctors and the holders of each required qualification.
+
+        :return: list with the first shortage found, or an empty list
+        """
+        demands = [self.config.demand_for(day, shift) for day, shift in self.slots]
+        names = [shift.name for shift in self.config.shifts]
+        doctors = self.config.doctors
+        for period, inner in (("week", ("day",)), ("whole", ("week", "day"))):
+            for number, group in self._split(range(len(self.slots)), period).items():
+                where = f"week {number}" if period == "week" else "the whole period"
+                for shifts in [names] + [[name] for name in names]:
+                    slots = [slot for slot in group if self.slots[slot][1] in shifts]
+                    need = sum(demands[slot].doctors for slot in slots)
+                    can = sum(self._capacity(doctor.name, slots, inner) for doctor in doctors)
+                    label = f"{where}, {' + '.join(shifts)}"
+                    if can < need:
+                        return [f"{label}: {need} places to fill, but the doctors can cover at most {can}."]
+                    least = sum(max((self.limit_minimums[limit] for limit in self._limits_in(doctor.name, slots)
+                                     if self.limit_slots[limit].issubset(slots)), default=0) for doctor in doctors)
+                    if least > need:
+                        return [f"{label}: {need} places to fill, but the minimums require at least {least}."]
+                    for name in {name for slot in slots for name in demands[slot].qualified}:
+                        places = [slot for slot in slots if name in demands[slot].qualified]
+                        need = sum(demands[slot].qualified[name] for slot in places)
+                        can = sum(self._capacity(doctor.name, places, inner)
+                                  for doctor in doctors if name in doctor.qualifications)
+                        if can < need:
+                            return [f"{label}: {need} places for {name}, but its holders can cover at most {can}."]
+        return []
+
+    def _limits_in(self, doctor, slots):
+        """Return the indexes of all limits of a doctor that touch the given slots."""
+        return {limit for slot in slots for limit in self.limits[slot].get(doctor, ())}
+
+    def _capacity(self, doctor, slots, inner):
+        """Return an upper bound of the shifts a doctor can work in the given slots.
+
+        Smaller periods are bounded first and added up. A limit then allows its maximum
+        plus the slots that it does not cover.
+
+        :param inner: names of the smaller periods, from the largest one
+        """
+        possible = [slot for slot in slots if doctor in self.doctors[slot]]
+        capacity = len(possible)
+        if inner:
+            capacity = sum(self._capacity(doctor, part, inner[1:])
+                           for part in self._split(possible, inner[0]).values())
+        for limit in self._limits_in(doctor, possible):
+            outside = sum(slot not in self.limit_slots[limit] for slot in possible)
+            capacity = min(capacity, self.maximums[limit] + outside)
+        return capacity
 
     def _can_fill(self, first, last):
         """Check whether an isolated range of slots has at least one solution. Leaves the roster empty."""
