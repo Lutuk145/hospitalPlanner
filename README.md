@@ -8,12 +8,13 @@ The hospital, the doctors and the rules are described in a configuration. The so
 | Author | Lutuk145 (full name and class: TO BE ADDED) |
 | Contact | lukas.knej@gmail.com |
 | School | SPŠE Ječná |
-| Version | 0.1.1 |
+| Version | 0.2.0 |
 | Type | School project |
 
 ## Status
 
-Version 0.1.1 loads a situation from JSON, validates it and prints how it was understood. It does not search for rosters yet.
+Version 0.2.0 loads a situation from JSON, prints how it was understood and searches for rosters in a single process.
+The `processes` and `stored` settings are validated but not used yet.
 
 ## Running
 
@@ -24,7 +25,7 @@ bin\start.bat
 bin\start.bat config\VT2.json
 ```
 
-Without a parameter `config\VO1.json` is loaded. Tests are run from the project root:
+Without a parameter `config\VO1.json` is loaded. The search starts after Enter is pressed, Ctrl+C stops it. Tests are run from the project root:
 
 ```
 py -m unittest discover -s test
@@ -36,6 +37,8 @@ py -m unittest discover -s test
 |---|---|
 | `src/config.py` | data model, JSON loading and validation |
 | `src/describe.py` | readable description of a configuration |
+| `src/solver.py` | backtracking search |
+| `src/verify.py` | independent check of rosters, brute force |
 | `src/main.py` | entry point |
 | `config/` | example situations |
 | `test/` | tests |
@@ -88,7 +91,10 @@ Where `doctors` is optional and missing, the rule applies to every doctor separa
 | `succession` | `first`, `next` | `doctors` | shift `first` must not be followed by shift `next` the next day |
 | `not_together` | `doctors` | `shifts`, `days` | no two of the listed doctors share a shift |
 | `only_with` | `doctors`, `with` | `shifts`, `days` | the doctor works only with at least one doctor from `with` |
-| `preference` | `doctors` | `shifts`, `days` | a wish that is not binding |
+| `preference` | `doctors` | `shifts`, `days` | a wish that is not binding, other shifts are tried later |
+
+A minimum with the period `day` or `week` applies to every day or week that contains at least one day selected by `days`,
+including an incomplete week at the start or end of the planning period.
 
 Common sentences:
 
@@ -109,9 +115,26 @@ Common sentences:
 | `processes` | number of logical processors | number of worker processes, 1 to 61 |
 | `stored` | 1000 | highest number of rosters stored on disk |
 
+## Correctness
+
+- The solver (`solver.py`) places one team after another in chronological order and returns as soon as a rule cannot be met. Two teams of one shift never contain the same doctors, so no roster is found twice.
+- Every printed roster is checked by `verify.py`, which shares no rule code with the solver.
+- When a complete search has at most 100 000 possible assignments, the number of rosters is compared with brute force.
+- The tests compare the solver with brute force on 300 random problems.
+- When a day or a pair of neighbouring days cannot be staffed, the application names it instead of searching.
+
+| Example | Result |
+|---|---|
+| VO1 | 4 rosters, confirmed by brute force |
+| VT2 | 4 066 278 rosters |
+| VU3 | more than ten rosters, the first ten are printed |
+| O4V | a roster exists |
+| R5X | no roster, Friday cannot be staffed |
+
 ## Versions
 
 | Version | Changes |
 |---|---|
+| 0.2.0 | search in a single process, independent check, reasons why no roster exists |
 | 0.1.1 | application, examples and documentation in English |
 | 0.1.0 | data model, configuration check, example situations |
