@@ -487,7 +487,11 @@ def parse(raw):
     warnings = [f"{key} {number}: no selected day lies in the planning period, the item has no effect."
                 for key, items in (("demand", demand), ("rules", rules))
                 for number, item in enumerate(items, 1) if not item.days]
-    return Config(name, start, length, shifts, doctors, demand, rules, run, tuple(warnings))
+    config = Config(name, start, length, shifts, doctors, demand, rules, run, tuple(warnings))
+    staffed = [config.demand_for(day, shift) for day in range(length) for shift in shift_names]
+    if not any(item and item.doctors for item in staffed):
+        raise ConfigError(["demand: no shift needs any doctor."])
+    return config
 
 
 def load(path):

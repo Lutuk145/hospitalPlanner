@@ -96,3 +96,16 @@ def describe_config(config):
     lines += ["", f"Search: {describe_run(config.run)}"]
     lines += [f"WARNING: {warning}" for warning in config.warnings]
     return "\n".join(lines)
+
+
+def describe_roster(config, roster):
+    """Return a table with one row per day and one column per shift.
+
+    :param roster: dict of (day, shift name) to a team
+    """
+    names = [shift.name for shift in config.shifts]
+    rows = [["date"] + names]
+    for day in range(config.days):
+        rows.append([format_date(config, day)] + [", ".join(roster.get((day, name), ())) or "-" for name in names])
+    widths = [max(len(row[column]) for row in rows) for column in range(len(names) + 1)]
+    return "\n".join("  " + " | ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows)
