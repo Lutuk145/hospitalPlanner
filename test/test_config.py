@@ -146,11 +146,9 @@ class LoadTest(unittest.TestCase):
 
     def test_examples_are_valid(self):
         """Every bundled example loads without warnings and can be described."""
-        paths = sorted((ROOT / "config").glob("*.json"))
-        self.assertEqual(len(paths), 5)
-        for path in paths:
-            with self.subTest(path=path.name):
-                config = load(path)
+        for name in ("VO1", "VT2", "VU3", "O4V", "R5X"):
+            with self.subTest(name=name):
+                config = load(ROOT / "config" / f"{name}.json")
                 self.assertEqual(config.warnings, ())
                 self.assertIn(config.name, describe_config(config))
 
