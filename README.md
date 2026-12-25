@@ -1,116 +1,117 @@
-# Plánovač služeb lékařů
+# Hospital shift planner
 
-Konzolová aplikace pro sestavování rozpisů denních a nočních služeb v nemocnici.
-Nemocnice, lékaři i pravidla se popisují v konfiguraci, zdrojový kód se kvůli nim nemění.
+Console application that builds rosters of day and night shifts of hospital doctors.
+The hospital, the doctors and the rules are described in a configuration. The source code stays the same for every hospital.
 
 | | |
 |---|---|
-| Autor | Lutuk145 (jméno a třída: DOPLNIT) |
-| Kontakt | lukas.knej@gmail.com |
-| Škola | SPŠE Ječná |
-| Verze | 0.1.0 |
-| Charakter | Školní projekt |
+| Author | Lutuk145 (full name and class: TO BE ADDED) |
+| Contact | lukas.knej@gmail.com |
+| School | SPŠE Ječná |
+| Version | 0.1.1 |
+| Type | School project |
 
-## Stav
+## Status
 
-Verze 0.1.0 načte zadání z JSON, zkontroluje ho a česky vypíše, jak mu rozumí. Rozpisy zatím nehledá.
+Version 0.1.1 loads a situation from JSON, validates it and prints how it was understood. It does not search for rosters yet.
 
-## Spuštění
+## Running
 
-Je potřeba Windows a Python 3.10 nebo novější. Žádné další knihovny se neinstalují.
+Windows and Python 3.10 or newer are required. No other libraries are installed.
 
 ```
 bin\start.bat
 bin\start.bat config\VT2.json
 ```
 
-Bez parametru se načte `config\VO1.json`. Testy se spouštějí z kořene projektu:
+Without a parameter `config\VO1.json` is loaded. Tests are run from the project root:
 
 ```
 py -m unittest discover -s test
 ```
 
-## Struktura
+## Structure
 
-| Cesta | Obsah |
+| Path | Content |
 |---|---|
-| `src/config.py` | datový model, načtení a kontrola JSON |
-| `src/describe.py` | český popis zadání |
-| `src/main.py` | vstupní bod |
-| `config/` | ukázkové situace |
-| `test/` | testy |
-| `bin/` | spouštěcí skript |
+| `src/config.py` | data model, JSON loading and validation |
+| `src/describe.py` | readable description of a configuration |
+| `src/main.py` | entry point |
+| `config/` | example situations |
+| `test/` | tests |
+| `bin/` | launcher |
 
-## Konfigurace
+## Configuration
 
-Soubor JSON v kódování UTF-8. Neznámá nebo chybějící položka je chyba, aby překlep tiše nezměnil význam pravidla.
+A JSON file encoded in UTF-8. An unknown or missing field is an error, so that a typo cannot silently change the meaning of a rule.
 
-| Položka | Povinná | Význam |
+| Field | Required | Meaning |
 |---|---|---|
-| `name` | ano | název situace |
-| `start` | ano | první den, `RRRR-MM-DD` |
-| `days` | ano | počet dnů, 1 až 366 |
-| `shifts` | ano | služby: `name`, `start` (`HH:MM`), `hours` (výchozí 12) |
-| `doctors` | ano | lékaři: `name`, `qualifications` (seznam, nepovinné) |
-| `demand` | ano | obsazení služeb |
-| `rules` | ne | pravidla |
-| `run` | ne | nastavení výpočtu |
+| `name` | yes | name of the situation |
+| `start` | yes | first day, `YYYY-MM-DD` |
+| `days` | yes | number of days, 1 to 366 |
+| `shifts` | yes | shifts: `name`, `start` (`HH:MM`), `hours` (default 12) |
+| `doctors` | yes | doctors: `name`, `qualifications` (optional list) |
+| `demand` | yes | staffing of the shifts |
+| `rules` | no | rules |
+| `run` | no | search settings |
 
-### Výběr dnů (`days`)
+### Day selection (`days`)
 
-Podmínky platí zároveň. Bez výběru platí položka každý den.
+All conditions apply together. Without a selection the item applies every day.
 
-| Položka | Příklad | Význam |
+| Field | Example | Meaning |
 |---|---|---|
-| `weekdays` | `["mon", "fri"]` | dny v týdnu: `mon tue wed thu fri sat sun` |
-| `weeks` | `[2]` | kalendářní týdny (po až ne), první týden období má číslo 1 |
-| `dates` | `["2027-01-08"]` | konkrétní data |
-| `from`, `to` | `"2027-01-08"` | rozsah včetně krajních dnů |
-| `except` | `{"weeks": [4]}` | výběr dnů, které se odeberou |
+| `weekdays` | `["mon", "fri"]` | days of the week: `mon tue wed thu fri sat sun` |
+| `weeks` | `[2]` | calendar weeks (Monday to Sunday), the first week of the period is 1 |
+| `dates` | `["2027-01-08"]` | specific dates |
+| `from`, `to` | `"2027-01-08"` | range including both ends |
+| `except` | `{"weeks": [4]}` | selection of days to be removed |
 
-### Obsazení (`demand`)
+### Staffing (`demand`)
 
-`doctors` je přesný počet lékařů na službě, `qualified` nejmenší počet lékařů s danou kvalifikací.
-Nepovinné `shifts` a `days` určují, kde položka platí. Když na jednu službu sedí víc položek, platí poslední.
+`doctors` is the exact number of doctors on a shift, `qualified` the minimum number of doctors with a qualification.
+Optional `shifts` and `days` say where the item applies. When several items match one shift, the last one applies.
 
 ```json
-{"shifts": ["denni"], "days": {"weekdays": ["sat", "sun"]}, "doctors": 2, "qualified": {"chirurgie": 1}}
+{"shifts": ["day"], "days": {"weekdays": ["sat", "sun"]}, "doctors": 2, "qualified": {"surgery": 1}}
 ```
 
-### Pravidla (`rules`)
+### Rules (`rules`)
 
-Kde `doctors` není povinné a chybí, platí pravidlo pro každého lékaře zvlášť.
+Where `doctors` is optional and missing, the rule applies to every doctor separately.
 
-| `type` | Povinné | Nepovinné | Význam |
+| `type` | Required | Optional | Meaning |
 |---|---|---|---|
-| `count` | `min` nebo `max` | `doctors`, `shifts`, `days`, `period` | počet služeb lékaře za `day`, `week` nebo `whole` (výchozí) |
-| `consecutive` | `max` | `doctors`, `shifts` | nejvyšší počet dnů za sebou |
-| `succession` | `first`, `next` | `doctors` | po službě `first` nesmí další den přijít `next` |
-| `not_together` | `doctors` | `shifts`, `days` | žádní dva z uvedených nejsou na stejné službě |
-| `only_with` | `doctors`, `with` | `shifts`, `days` | lékař slouží jen s aspoň jedním z `with` |
-| `preference` | `doctors` | `shifts`, `days` | nezávazné přání |
+| `count` | `min` or `max` | `doctors`, `shifts`, `days`, `period` | number of shifts of a doctor per `day`, `week` or `whole` period (default) |
+| `consecutive` | `max` | `doctors`, `shifts` | highest number of days in a row |
+| `succession` | `first`, `next` | `doctors` | shift `first` must not be followed by shift `next` the next day |
+| `not_together` | `doctors` | `shifts`, `days` | no two of the listed doctors share a shift |
+| `only_with` | `doctors`, `with` | `shifts`, `days` | the doctor works only with at least one doctor from `with` |
+| `preference` | `doctors` | `shifts`, `days` | a wish that is not binding |
 
-Převod častých vět:
+Common sentences:
 
-| Věta | Pravidlo |
+| Sentence | Rule |
 |---|---|
-| Adam nemůže v pondělí | `{"type": "count", "doctors": ["Adam"], "days": {"weekdays": ["mon"]}, "max": 0}` |
-| Cyril jen v noci | `{"type": "count", "doctors": ["Cyril"], "shifts": ["denni"], "max": 0}` |
-| Nejvýše jedna služba denně | `{"type": "count", "period": "day", "max": 1}` |
-| Ne dvě noční po sobě | `{"type": "consecutive", "shifts": ["nocni"], "max": 1}` |
+| Adam cannot work on Mondays | `{"type": "count", "doctors": ["Adam"], "days": {"weekdays": ["mon"]}, "max": 0}` |
+| Cyril works only at night | `{"type": "count", "doctors": ["Cyril"], "shifts": ["day"], "max": 0}` |
+| At most one shift a day | `{"type": "count", "period": "day", "max": 1}` |
+| No two nights in a row | `{"type": "consecutive", "shifts": ["night"], "max": 1}` |
 
-### Výpočet (`run`)
+### Search (`run`)
 
-| Položka | Výchozí | Význam |
+| Field | Default | Meaning |
 |---|---|---|
-| `mode` | `all` | `all` všechny rozpisy, `limit` prvních N, `timeout` po časový limit |
-| `limit` | 1 | N pro režim `limit` |
-| `timeout` | 60 | sekundy pro režim `timeout` |
-| `processes` | počet logických procesorů | počet výpočetních procesů, 1 až 61 |
-| `stored` | 1000 | kolik rozpisů se nejvýše uloží na disk |
+| `mode` | `all` | `all` every roster, `limit` first N rosters, `timeout` until the time limit |
+| `limit` | 1 | N for the `limit` mode |
+| `timeout` | 60 | seconds for the `timeout` mode |
+| `processes` | number of logical processors | number of worker processes, 1 to 61 |
+| `stored` | 1000 | highest number of rosters stored on disk |
 
-## Verze
+## Versions
 
-| Verze | Změny |
+| Version | Changes |
 |---|---|
-| 0.1.0 | datový model, kontrola zadání, ukázkové situace |
+| 0.1.1 | application, examples and documentation in English |
+| 0.1.0 | data model, configuration check, example situations |
