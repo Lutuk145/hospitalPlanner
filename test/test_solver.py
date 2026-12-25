@@ -3,6 +3,7 @@
 import random
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -148,6 +149,30 @@ class RuleMeaningTest(unittest.TestCase):
         solver = Solver(problem([{"type": "count", "doctors": ["Adam"], "min": 7}]))
         self.assertFalse(any(solver.search()))
         self.assertIn("Adam", solver.obstacles()[0])
+
+    def test_weekly_shortage(self):
+        """Every day can be staffed, but the weekly maximums do not add up to the need of the week."""
+        rules = [{"type": "count", "period": "day", "max": 1}, {"type": "count", "period": "week", "max": 3}]
+        obstacles = Solver(problem(rules, days=7)).obstacles()
+        self.assertIn("14 places to fill, but the doctors can cover at most 12", obstacles[0])
+
+    def test_shortage_of_qualification(self):
+        """Enough doctors, but the two surgeons cannot cover every shift that needs one."""
+        rules = [{"type": "count", "period": "week", "max": 6}]
+        demand = [{"doctors": 1, "qualified": {"surgery": 1}}]
+        obstacles = Solver(problem(rules, days=7, demand=demand)).obstacles()
+        self.assertIn("at most 12", obstacles[0])
+
+    def test_tight_totals(self):
+        """The search does not get stuck when the maximums leave almost no spare capacity."""
+        config = load(ROOT / "config" / "O4V.json")
+        others = tuple(doctor.name for doctor in config.doctors if doctor.name != "David")
+        everywhere = config.rules[3]
+        config = replace(config, rules=config.rules + (replace(everywhere, doctors=others, max=14),))
+        solver = Solver(config)
+        self.assertEqual(solver.obstacles(), [])
+        self.assertTrue(next(solver.search()))
+        self.assertEqual(violations(config, solver.as_dict()), [])
 
     def test_impossible_pair_of_days(self):
         """Two days that work alone but not together are reported."""

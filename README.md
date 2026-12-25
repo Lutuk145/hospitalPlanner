@@ -121,7 +121,11 @@ Common sentences:
 - Every printed roster is checked by `verify.py`, which shares no rule code with the solver.
 - When a complete search has at most 100 000 possible assignments, the number of rosters is compared with brute force.
 - The tests compare the solver with brute force on 300 random problems.
-- When a day or a pair of neighbouring days cannot be staffed, the application names it instead of searching.
+- Before the search the application looks for simple reasons why no roster exists: a week or the whole period with too few doctors or holders of a qualification, or a day or a pair of neighbouring days that cannot be staffed. Such a reason is printed instead of searching.
+- Less loaded doctors are tried first, so that nobody uses up their limit early.
+
+Known limitation: several very tight limits at once (for example 10 doctors with maximums that exactly cover four weeks,
+no night followed by a day and at most three days in a row) can keep the search busy for a long time before the first roster.
 
 | Example | Result |
 |---|---|
