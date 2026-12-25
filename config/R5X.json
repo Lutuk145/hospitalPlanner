@@ -1,0 +1,18 @@
+{
+  "name": "R5X - Nedostatek personálu",
+  "start": "2027-01-04",
+  "days": 7,
+  "shifts": [
+    {"name": "denni", "start": "07:00", "hours": 12},
+    {"name": "nocni", "start": "19:00", "hours": 12}
+  ],
+  "doctors": [
+    {"name": "Adam"}, {"name": "Barbora"}, {"name": "Cyril"}, {"name": "David"}, {"name": "Eva"}, {"name": "Filip"}
+  ],
+  "demand": [{"doctors": 2}],
+  "rules": [
+    {"type": "count", "doctors": ["Adam", "Barbora", "Cyril", "David"], "days": {"weekdays": ["fri"]}, "max": 0},
+    {"type": "count", "period": "day", "max": 1}
+  ],
+  "run": {"mode": "all"}
+}
