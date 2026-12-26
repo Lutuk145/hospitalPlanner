@@ -1,15 +1,17 @@
 """Command line entry point of the hospital shift planner."""
 
+import signal
 import sys
 import time
 from pathlib import Path
 
 from config import ConfigError, load
 from describe import describe_config, describe_roster
+from parallel import Computation
 from solver import Solver
 from verify import assignment_count, brute_force, violations
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 """Application version, raised with every finished stage."""
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config" / "VO1.json"
@@ -22,47 +24,33 @@ PROOF_LIMIT = 100_000
 """Highest number of assignments for which the result is compared with brute force."""
 
 
-def run_search(config):
-    """Search in this process according to the configured mode. Ctrl+C stops the search early.
-
-    :return: tuple of the number of found rosters, the first SHOWN_ROSTERS of them and the reason of the end
-    """
-    solver = Solver(config)
-    count = 0
-    shown = []
-    deadline = time.monotonic() + config.run.timeout
-    try:
-        for is_roster in solver.search():
-            if is_roster:
-                count += 1
-                if len(shown) < SHOWN_ROSTERS:
-                    shown.append(solver.as_dict())
-                if config.run.mode == "limit" and count == config.run.limit:
-                    return count, shown, "limit"
-            elif config.run.mode == "timeout" and time.monotonic() > deadline:
-                return count, shown, "timeout"
-    except KeyboardInterrupt:
-        return count, shown, "interrupted"
-    return count, shown, "complete"
-
-
-def print_result(config, count, shown, reason):
-    """Print the found rosters, their check and whether the count is final.
+def print_result(computation):
+    """Print the first stored rosters, their check, the work of each process and whether the count is final.
 
     A complete search of a small problem is also compared with brute force.
+
+    :param computation: finished Computation
     """
-    for number, roster in enumerate(shown, 1):
+    config, rosters, count = computation.config, computation.rosters, computation.count()
+    for number, roster in enumerate(rosters[:SHOWN_ROSTERS], 1):
         print(f"\nRoster {number}:\n{describe_roster(config, roster)}")
     endings = {
         "complete": "the whole space was searched, there are no other rosters",
         "limit": "stopped at the limit, more rosters may exist",
         "timeout": "stopped by the timeout, more rosters may exist",
         "interrupted": "interrupted by the user, more rosters may exist",
+        "failed": "INCOMPLETE, a worker process ended unexpectedly",
     }
-    print(f"\nFound rosters: {count} ({endings[reason]}).")
-    print(f"Printed rosters that break a rule: {sum(bool(violations(config, roster)) for roster in shown)}")
+    print("\nWork of the processes:")
+    for index, process in enumerate(computation.processes):
+        print(f"  {index + 1:2}. PID {process.pid}: finished tasks {computation.shared.finished[index]}, "
+              f"found rosters {computation.shared.found[index]}")
+    print(f"Finished tasks: {sum(computation.shared.finished)} of {len(computation.tasks)}")
+    print(f"\nFound rosters: {count} ({endings[computation.ending()]}).")
+    broken = sum(bool(violations(config, roster)) for roster in rosters)
+    print(f"Stored rosters: {len(rosters)}, of which break a rule: {broken}")
     total = assignment_count(config)
-    if reason == "complete" and total <= PROOF_LIMIT:
+    if computation.ending() == "complete" and total <= PROOF_LIMIT:
         valid = sum(1 for _ in brute_force(config))
         verdict = "matches" if valid == count else "DOES NOT MATCH"
         print(f"Proof of completeness: brute force tried all {total} assignments, {valid} are valid, {verdict}.")
@@ -95,9 +83,12 @@ def main():
             print(f"  - {message}")
         return 0
     started = time.monotonic()
-    count, shown, reason = run_search(config)
+    computation = Computation(config)
+    signal.signal(signal.SIGINT, lambda *_: computation.stop("interrupted"))
+    computation.run()
     elapsed = time.monotonic() - started
-    print_result(config, count, shown, reason)
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    print_result(computation)
     print(f"Search time: {elapsed:.2f} s")
     return 0
 

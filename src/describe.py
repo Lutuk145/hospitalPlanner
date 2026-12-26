@@ -75,7 +75,7 @@ def describe_run(run):
         "limit": f"LIMIT, rosters: {run.limit}",
         "timeout": f"TIMEOUT, at most {run.timeout} s",
     }
-    return f"{modes[run.mode]}; processes: {run.processes}; rosters stored on disk at most: {run.stored}"
+    return f"{modes[run.mode]}; processes: {run.processes}; rosters stored at most: {run.stored}"
 
 
 def describe_config(config):
