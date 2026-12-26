@@ -1,13 +1,13 @@
-"""Backtracking search for admissible rosters in a single process."""
+"""Backtracking search for admissible rosters. Runs in one process, parallel.py divides the work."""
 
 import random
-from collections import Counter
+from collections import Counter, deque
 from itertools import combinations
 
 from config import week_number
 from describe import format_date
 
-HEARTBEAT = 1000
+HEARTBEAT = 100
 """Number of placed teams between two heartbeats of the search."""
 
 UNWANTED_LOAD = 2
@@ -217,6 +217,36 @@ class Solver:
                 yield True
             else:
                 stack.append(self._available_teams(slot + 1))
+
+    def load(self, prefix):
+        """Replace the roster with the teams of a prefix.
+
+        Clears every slot first. Then writes the teams of the prefix to the first slots, in order.
+        Updates self.roster and the counters of the doctors and the limits.
+
+        :param prefix: sequence of teams, one team for each leading slot
+        """
+        for slot in range(len(self.slots)):
+            self._place(slot, (), -1)
+        for slot, team in enumerate(prefix):
+            self._place(slot, team, 1)
+
+    def split(self, target):
+        """Divide the search into prefixes that can be searched separately.
+
+        Starts from the empty prefix. Expands the first prefix by one slot, with every admissible team.
+        Stops when there are target prefixes or when the prefixes cover all slots except the last one.
+        Changes self.roster and the counters, as load and search do.
+
+        :param target: number of prefixes to aim for
+        :return: list of tuples of teams, each tuple is a prefix of leading slots; may be shorter than target
+        """
+        prefixes = deque([()])
+        while prefixes and len(prefixes) < target and len(prefixes[0]) < len(self.slots) - 1:
+            slot = len(prefixes[0])
+            self.load(prefixes.popleft())
+            prefixes.extend(tuple(self.roster[:slot + 1]) for is_roster in self.search(slot, slot + 1) if is_roster)
+        return list(prefixes)
 
     def as_dict(self):
         """Return a copy of the current roster as a dict of (day, shift name) to a team."""
