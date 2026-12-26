@@ -138,15 +138,19 @@ Two tasks never have the same beginning and no task is given to two workers, so 
 A worker never holds both locks at once, so the workers cannot block each other in a circle.
 
 - **Timeout:** the time includes the preparation of the tasks and the start of the processes.
-- **Worker that does not stop:** it is terminated 5 seconds after the time limit or Ctrl+C.
+- **Worker that does not stop:** it is terminated 2 seconds after the time limit or Ctrl+C.
 - **Killed worker:** it may have held a lock and its task is lost. The other workers are terminated and the result is marked as incomplete.
+- **Ctrl+C:** only the main process reacts to it. It is ignored for the moment when the processes are being started.
 - **Killed main process:** each worker has a thread that waits for the end of the main process and then ends the worker.
 
 VT2, all 4 066 278 rosters, processor with 16 logical cores:
 
 | Processes | 1 | 2 | 4 | 8 | 16 |
 |---|---|---|---|---|---|
-| Time | 24 s | 19 s | 9 s | 5 s | 4 s |
+| Time | 22 s | 19 s | 10 s | 5 s | 4 s |
+
+The step from one process to two is small on this processor. Two separate programs that share nothing slow each other down
+in the same way (20 s alone, 31 s side by side), so the cause is not the synchronization.
 
 ## Correctness
 
@@ -160,6 +164,9 @@ VT2, all 4 066 278 rosters, processor with 16 logical cores:
 
 Known limitation: several very tight limits at once (for example 10 doctors with maximums that exactly cover four weeks,
 no night followed by a day and at most three days in a row) can keep the search busy for a long time before the first roster. More processes do not help in such a case.
+
+Every process prepares its own list of teams. With 30 doctors and four of them on each shift for four weeks,
+16 processes need 2.6 GB of memory and more than 10 seconds before the first roster.
 
 | Example | Result |
 |---|---|

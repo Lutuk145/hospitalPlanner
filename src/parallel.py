@@ -1,8 +1,8 @@
 """Parallel search: worker processes, their synchronization and the collection of rosters."""
 
+import ctypes
 import multiprocessing
 import os
-import signal
 import threading
 import time
 from multiprocessing.sharedctypes import RawArray, RawValue
@@ -15,7 +15,7 @@ TASKS = 2000
 CHECK_INTERVAL = 0.05
 """Longest wait for a message in seconds. The timeout and the state of the processes are checked in between."""
 
-STOP_GRACE = 5
+STOP_GRACE = 2
 """Seconds the workers get to finish after a stop request. Then they are terminated."""
 
 
@@ -79,14 +79,11 @@ def exit_with_parent():
 def work(index, config, tasks, shared):
     """Run one worker process: take tasks until none is left or a stop is requested.
 
-    Ctrl+C is ignored here, the main process handles it.
-
     :param index: position of the worker in the shared arrays
     :param config: validated Config
     :param tasks: list of prefixes from Solver.split, the same in every worker
     :param shared: Shared
     """
-    signal.signal(signal.SIGINT, signal.SIG_IGN)
     threading.Thread(target=exit_with_parent, daemon=True).start()
     solver = Solver(config)
     while not shared.stop.is_set() and (task := shared.claim(shared.taken, len(tasks))):
@@ -157,6 +154,10 @@ class Computation:
 
         A worker that ends with an error may have held a lock and its task is lost.
         The other workers are then terminated and the run ends as failed.
+
+        Windows sends Ctrl+C to every process of the console. A worker killed by it while starting
+        would leave start() waiting forever. SetConsoleCtrlHandler(None, True) turns Ctrl+C off, the workers
+        inherit that and keep it. The main process turns it on again after they are started.
         """
         run = self.config.run
         deadline = time.monotonic() + run.timeout
@@ -164,12 +165,14 @@ class Computation:
         self.processes = [
             multiprocessing.Process(target=work, args=(index, self.config, self.tasks, self.shared), daemon=True)
             for index in range(run.processes)]
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
         for process in self.processes:
             process.start()
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
         working = len(self.processes)
         while working:
             if any(process.exitcode for process in self.processes):
-                self.stop_reason = "failed"
+                self.stop_reason = self.stop_reason or "failed"
                 break
             if self.kill_time and time.monotonic() > self.kill_time:
                 break
