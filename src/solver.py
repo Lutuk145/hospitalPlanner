@@ -54,7 +54,7 @@ class Solver:
         """List the teams that satisfy the demand and all rules of a single slot.
 
         The order is shuffled with a fixed seed. Equally loaded teams are then not tried in alphabetical order
-        and every run is identical.
+        and every run gets the same tasks in the same order.
         """
         demand = self.config.demand_for(day, shift)
         rules = [rule for rule in self.config.rules if day in rule.days and shift in rule.shifts]
@@ -236,6 +236,8 @@ class Solver:
 
         Starts from the empty prefix. Expands the first prefix by one slot, with every admissible team.
         Stops when there are target prefixes or when the prefixes cover all slots except the last one.
+        Longer prefixes come from the teams that are tried first, so they are sorted to the front.
+        The tasks are then in the same order as in a search without division.
         Changes self.roster and the counters, as load and search do.
 
         :param target: number of prefixes to aim for
@@ -246,7 +248,7 @@ class Solver:
             slot = len(prefixes[0])
             self.load(prefixes.popleft())
             prefixes.extend(tuple(self.roster[:slot + 1]) for is_roster in self.search(slot, slot + 1) if is_roster)
-        return list(prefixes)
+        return sorted(prefixes, key=len, reverse=True)
 
     def as_dict(self):
         """Return a copy of the current roster as a dict of (day, shift name) to a team."""

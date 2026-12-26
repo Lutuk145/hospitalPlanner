@@ -40,18 +40,20 @@ class SplitTest(unittest.TestCase):
     """Division of the search into tasks."""
 
     def test_tasks_cover_everything_once(self):
-        """The tasks together give the same rosters as one search, each of them once, for any number of tasks."""
-        config = example("VO1")
+        """The tasks give the same rosters in the same order as one search, for any number of tasks.
+
+        The order matters, because preferred and less loaded doctors must be tried first.
+        """
+        config = replace(example("VT2"), days=2)
         solver = Solver(config)
         whole = [solver.as_dict() for is_roster in solver.search() if is_roster]
-        for target in (1, 2, 3, 2000):
+        for target in (1, 2, 7, 30, 2000):
             with self.subTest(target=target):
                 found = []
                 for prefix in solver.split(target):
                     solver.load(prefix)
                     found += [solver.as_dict() for is_roster in solver.search(len(prefix)) if is_roster]
-                self.assertEqual(len(found), len(whole))
-                self.assertEqual(unique(found), unique(whole))
+                self.assertEqual(found, whole)
 
 
 class ModesTest(unittest.TestCase):
