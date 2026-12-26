@@ -8,13 +8,13 @@ The hospital, the doctors and the rules are described in a configuration. The so
 | Author | Lutuk145 (full name and class: TO BE ADDED) |
 | Contact | lukas.knej@gmail.com |
 | School | SPŠE Ječná |
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Type | School project |
 
 ## Status
 
-Version 0.2.0 loads a situation from JSON, prints how it was understood and searches for rosters in a single process.
-The `processes` and `stored` settings are validated but not used yet.
+Version 0.3.0 loads a situation from JSON, prints how it was understood and searches for rosters in several processes.
+The stored rosters are kept in memory only, the first ten are printed.
 
 ## Running
 
@@ -37,7 +37,8 @@ py -m unittest discover -s test
 |---|---|
 | `src/config.py` | data model, JSON loading and validation |
 | `src/describe.py` | readable description of a configuration |
-| `src/solver.py` | backtracking search |
+| `src/solver.py` | backtracking search and its division into tasks |
+| `src/parallel.py` | worker processes, synchronization, search modes |
 | `src/verify.py` | independent check of rosters, brute force |
 | `src/main.py` | entry point |
 | `config/` | example situations |
@@ -113,25 +114,58 @@ Common sentences:
 | `limit` | 1 | N for the `limit` mode |
 | `timeout` | 60 | seconds for the `timeout` mode |
 | `processes` | number of logical processors | number of worker processes, 1 to 61 |
-| `stored` | 1000 | highest number of rosters stored on disk |
+| `stored` | 1000 | highest number of stored rosters, further ones are only counted |
+
+## Parallel processing
+
+The workers are processes, not threads. In the standard build of Python only one thread of a process runs Python code at a time (GIL), so threads would not speed up the search.
+
+1. The main process fills the first shifts in every admissible way until there are about 2000 beginnings of a roster. Each beginning is one task.
+2. Every worker gets the whole list of tasks and repeatedly takes the number of the next free task.
+3. A worker finds all rosters with the given beginning, counts them and sends the first ones to the main process.
+4. The main process collects the rosters, watches the time limit and the state of the workers.
+
+Two tasks never have the same beginning and no task is given to two workers, so no work is done twice.
+
+| Primitive | Used for | Reason |
+|---|---|---|
+| `Lock` (`counter_lock`) | taking the next task, counting rosters towards the limit | reading and raising a counter must be one indivisible step |
+| `Lock` (`send_lock`) | writing to the pipe | a pipe allows only one writer at a time |
+| `Pipe` | rosters from the workers to the main process | a full pipe makes the workers wait, so unsent rosters do not pile up |
+| `Event` (`stop`) | request to finish | one signal for all workers |
+| `RawValue`, `RawArray` | counters and the state of the workers | each item of an array is written by a single worker and needs no lock |
+
+A worker never holds both locks at once, so the workers cannot block each other in a circle.
+
+- **Timeout:** the time includes the preparation of the tasks and the start of the processes.
+- **Worker that does not stop:** it is terminated 5 seconds after the time limit or Ctrl+C.
+- **Killed worker:** it may have held a lock and its task is lost. The other workers are terminated and the result is marked as incomplete.
+- **Killed main process:** each worker has a thread that waits for the end of the main process and then ends the worker.
+
+VT2, all 4 066 278 rosters, processor with 16 logical cores:
+
+| Processes | 1 | 2 | 4 | 8 | 16 |
+|---|---|---|---|---|---|
+| Time | 24 s | 19 s | 9 s | 5 s | 4 s |
 
 ## Correctness
 
 - The solver (`solver.py`) places one team after another in chronological order and returns as soon as a rule cannot be met. Two teams of one shift never contain the same doctors, so no roster is found twice.
-- Every printed roster is checked by `verify.py`, which shares no rule code with the solver.
+- Every stored roster is checked by `verify.py`, which shares no rule code with the solver.
 - When a complete search has at most 100 000 possible assignments, the number of rosters is compared with brute force.
 - The tests compare the solver with brute force on 300 random problems.
+- The tests check that VT2 has the same number of rosters with 3 and 8 processes as in a single search.
 - Before the search the application looks for simple reasons why no roster exists: a week or the whole period with too few doctors or holders of a qualification, or a day or a pair of neighbouring days that cannot be staffed. Such a reason is printed instead of searching.
 - Less loaded doctors are tried first, so that nobody uses up their limit early.
 
 Known limitation: several very tight limits at once (for example 10 doctors with maximums that exactly cover four weeks,
-no night followed by a day and at most three days in a row) can keep the search busy for a long time before the first roster.
+no night followed by a day and at most three days in a row) can keep the search busy for a long time before the first roster. More processes do not help in such a case.
 
 | Example | Result |
 |---|---|
 | VO1 | 4 rosters, confirmed by brute force |
 | VT2 | 4 066 278 rosters |
-| VU3 | more than ten rosters, the first ten are printed |
+| VU3 | ten different rosters, then the limit stops the search |
 | O4V | a roster exists |
 | R5X | no roster, Friday cannot be staffed |
 
@@ -139,6 +173,7 @@ no night followed by a day and at most three days in a row) can keep the search 
 
 | Version | Changes |
 |---|---|
+| 0.3.0 | parallel search in several processes, all three modes |
 | 0.2.0 | search in a single process, independent check, reasons why no roster exists |
 | 0.1.1 | application, examples and documentation in English |
 | 0.1.0 | data model, configuration check, example situations |
