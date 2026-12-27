@@ -4,6 +4,7 @@ import random
 import sys
 import unittest
 from dataclasses import replace
+from itertools import islice
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -171,7 +172,7 @@ class RuleMeaningTest(unittest.TestCase):
         config = replace(config, rules=config.rules + (replace(everywhere, doctors=others, max=14),))
         solver = Solver(config)
         self.assertEqual(solver.obstacles(), [])
-        self.assertTrue(next(solver.search()))
+        self.assertTrue(any(islice(solver.search(), 5)))
         self.assertEqual(violations(config, solver.as_dict()), [])
 
     def test_impossible_pair_of_days(self):

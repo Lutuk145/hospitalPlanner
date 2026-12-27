@@ -20,6 +20,7 @@ class Solver:
     A slot is one staffed shift on one day. Each slot gets a team, which is a tuple of doctors.
     Rules that concern a single slot are applied once, when the teams are prepared.
     Rules that connect several slots are checked during the search.
+    placed is the number of teams tried so far.
     """
 
     def __init__(self, config):
@@ -35,6 +36,7 @@ class Solver:
         self.unwanted = [self._unwanted_doctors(day, shift) for day, shift in self.slots]
         self.roster = [()] * len(self.slots)
         self.worked = Counter()
+        self.placed = 0
         self.counts = []
         self.maximums = []
         self.limit_slots = []
@@ -197,7 +199,6 @@ class Solver:
         last = len(self.slots) if last is None else last
         if minimums and self.unreachable:
             return
-        placed = 0
         stack = [self._available_teams(first)]
         while stack:
             slot = first + len(stack) - 1
@@ -208,8 +209,8 @@ class Solver:
                 stack.pop()
                 continue
             self._place(slot, team, 1)
-            placed += 1
-            if placed % HEARTBEAT == 0:
+            self.placed += 1
+            if self.placed % HEARTBEAT == 0:
                 yield False
             if minimums and any(self.counts[limit] < required for limit, required in self.minimums[slot]):
                 continue
