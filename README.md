@@ -47,6 +47,9 @@ py -m unittest discover -s test
 | `quit`, Ctrl+C | end the application and all its processes at once |
 
 The end of the search is announced by itself. A closed window also ends all processes.
+After Ctrl+C the Windows launcher asks `Terminate batch job (Y/N)?`, the application has already ended at that moment. `quit` does not ask.
+Commands are not read during `watch`, Enter has to be pressed first.
+A new `start` after a finished search discards the previous rosters.
 
 The table in `status` shows for every worker its PID, its state (`starting`, `working`, `paused`, `finished`, `terminated`),
 the number of its current task, the number of finished tasks, found rosters and tried teams.
@@ -165,7 +168,7 @@ A worker never holds both locks at once, so the workers cannot block each other 
 - **Quit and restart:** the processes are terminated without waiting, because their results are not needed any more.
 - **Worker that does not stop:** it is terminated 2 seconds after the time limit or the command `stop`.
 - **Killed worker:** it may have held a lock and its task is lost. The other workers are terminated and the result is marked as incomplete.
-- **Ctrl+C:** only the main process reacts to it. It is ignored for the moment when the processes are being started.
+- **Ctrl+C:** only the main process reacts to it. The workers are started with Ctrl+C turned off.
 - **Killed main process:** each worker has a thread that waits for the end of the main process and then ends the worker.
 
 VT2, all 4 066 278 rosters, processor with 16 logical cores:
@@ -174,8 +177,8 @@ VT2, all 4 066 278 rosters, processor with 16 logical cores:
 |---|---|---|---|---|---|
 | Time | 22 s | 19 s | 10 s | 5 s | 4 s |
 
-The step from one process to two is small on this processor. Two separate programs that share nothing slow each other down
-in the same way (20 s alone, 31 s side by side), so the cause is not the synchronization.
+The time depends on what else the computer is doing, with two processes it varied between 12 and 20 s.
+Two separate programs that share nothing also slowed each other down (20 s alone, 31 s side by side), so the synchronization is not the cause.
 
 ## Correctness
 
@@ -192,6 +195,7 @@ no night followed by a day and at most three days in a row) can keep the search 
 
 Every process prepares its own list of teams. With 30 doctors and four of them on each shift for four weeks,
 16 processes need 2.6 GB of memory and more than 10 seconds before the first roster.
+The command `restart` waits for the preparation of the tasks to finish, here about 6 seconds. `quit` ends within about a second.
 
 | Example | Result |
 |---|---|
