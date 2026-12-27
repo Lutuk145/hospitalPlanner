@@ -98,6 +98,15 @@ def describe_config(config):
     return "\n".join(lines)
 
 
+def describe_table(rows):
+    """Align rows of texts into columns.
+
+    :param rows: list of rows with the same number of texts, the first one is the header
+    """
+    widths = [max(len(cell) for cell in column) for column in zip(*rows)]
+    return "\n".join("  " + " | ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows)
+
+
 def describe_roster(config, roster):
     """Return a table with one row per day and one column per shift.
 
@@ -107,5 +116,4 @@ def describe_roster(config, roster):
     rows = [["date"] + names]
     for day in range(config.days):
         rows.append([format_date(config, day)] + [", ".join(roster.get((day, name), ())) or "-" for name in names])
-    widths = [max(len(row[column]) for row in rows) for column in range(len(names) + 1)]
-    return "\n".join("  " + " | ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows)
+    return describe_table(rows)
