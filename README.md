@@ -8,13 +8,13 @@ The hospital, the doctors and the rules are described in a configuration. The so
 | Author | Lutuk145 (full name and class: TO BE ADDED) |
 | Contact | lukas.knej@gmail.com |
 | School | SPŠE Ječná |
-| Version | 0.3.0 |
+| Version | 0.4.0 |
 | Type | School project |
 
 ## Status
 
-Version 0.3.0 loads a situation from JSON, prints how it was understood and searches for rosters in several processes.
-The stored rosters are kept in memory only, the first ten are printed.
+Version 0.4.0 loads a situation from JSON, prints how it was understood and searches for rosters in several processes.
+The search is controlled by commands while it is running. The stored rosters are kept in memory only.
 
 ## Running
 
@@ -25,11 +25,31 @@ bin\start.bat
 bin\start.bat config\VT2.json
 ```
 
-Without a parameter `config\VO1.json` is loaded. The search starts after Enter is pressed, Ctrl+C stops it. Tests are run from the project root:
+Without a parameter `config\VO1.json` is loaded. Nothing is computed until the command `start`. Tests are run from the project root:
 
 ```
 py -m unittest discover -s test
 ```
+
+## Commands
+
+| Command | Meaning |
+|---|---|
+| `start` | start the search |
+| `status` | progress and the activity of every worker |
+| `watch` | the status refreshed every second until Enter is pressed |
+| `pause` | suspend the search |
+| `resume` | continue exactly where the search was suspended |
+| `restart` | throw the search away and start again from the beginning |
+| `stop` | end the search and keep the rosters found so far |
+| `results` | the first ten rosters and their check, also during the search |
+| `help` | list of commands |
+| `quit`, Ctrl+C | end the application and all its processes at once |
+
+The end of the search is announced by itself. A closed window also ends all processes.
+
+The table in `status` shows for every worker its PID, its state (`starting`, `working`, `paused`, `finished`, `terminated`),
+the number of its current task, the number of finished tasks, found rosters and tried teams.
 
 ## Structure
 
@@ -39,6 +59,7 @@ py -m unittest discover -s test
 | `src/describe.py` | readable description of a configuration |
 | `src/solver.py` | backtracking search and its division into tasks |
 | `src/parallel.py` | worker processes, synchronization, search modes |
+| `src/console.py` | commands that control the search |
 | `src/verify.py` | independent check of rosters, brute force |
 | `src/main.py` | entry point |
 | `config/` | example situations |
@@ -118,12 +139,13 @@ Common sentences:
 
 ## Parallel processing
 
-The workers are processes, not threads. In the standard build of Python only one thread of a process runs Python code at a time (GIL), so threads would not speed up the search.
+The search itself runs in processes, not in threads. In the standard build of Python only one thread of a process runs Python code at a time (GIL), so threads would not speed up the search.
 
 1. The main process fills the first shifts in every admissible way until there are about 2000 beginnings of a roster. Each beginning is one task.
 2. Every worker gets the whole list of tasks and repeatedly takes the number of the next free task.
 3. A worker finds all rosters with the given beginning, counts them and sends the first ones to the main process.
-4. The main process collects the rosters, watches the time limit and the state of the workers.
+4. A thread of the main process collects the rosters, watches the time limit and the state of the workers. The main thread stays free for commands.
+5. After every 100 tried teams and between tasks a worker checks whether it should wait or finish.
 
 Two tasks never have the same beginning and no task is given to two workers, so no work is done twice.
 
@@ -133,12 +155,15 @@ Two tasks never have the same beginning and no task is given to two workers, so 
 | `Lock` (`send_lock`) | writing to the pipe | a pipe allows only one writer at a time |
 | `Pipe` | rosters from the workers to the main process | a full pipe makes the workers wait, so unsent rosters do not pile up |
 | `Event` (`stop`) | request to finish | one signal for all workers |
+| `Event` (`running`) | pause | a suspended worker sleeps in `wait()` and does not use the processor |
 | `RawValue`, `RawArray` | counters and the state of the workers | each item of an array is written by a single worker and needs no lock |
 
 A worker never holds both locks at once, so the workers cannot block each other in a circle.
 
-- **Timeout:** the time includes the preparation of the tasks and the start of the processes.
-- **Worker that does not stop:** it is terminated 2 seconds after the time limit or Ctrl+C.
+- **Timeout:** the time includes the preparation of the tasks and the start of the processes. Pauses are left out.
+- **Stop during a pause:** the workers are woken up, otherwise they would never notice the request.
+- **Quit and restart:** the processes are terminated without waiting, because their results are not needed any more.
+- **Worker that does not stop:** it is terminated 2 seconds after the time limit or the command `stop`.
 - **Killed worker:** it may have held a lock and its task is lost. The other workers are terminated and the result is marked as incomplete.
 - **Ctrl+C:** only the main process reacts to it. It is ignored for the moment when the processes are being started.
 - **Killed main process:** each worker has a thread that waits for the end of the main process and then ends the worker.
@@ -180,6 +205,7 @@ Every process prepares its own list of teams. With 30 doctors and four of them o
 
 | Version | Changes |
 |---|---|
+| 0.4.0 | control during the search: status, watch, pause, resume, restart, stop, quit |
 | 0.3.0 | parallel search in several processes, all three modes |
 | 0.2.0 | search in a single process, independent check, reasons why no roster exists |
 | 0.1.1 | application, examples and documentation in English |
