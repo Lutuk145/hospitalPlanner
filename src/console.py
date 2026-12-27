@@ -129,11 +129,11 @@ class Console:
 
     def announce(self, computation):
         """Print how a search ended. Called from the thread of the search, so the prompt is printed again."""
-        print(f"\n{self.summary()}\nUse results to see the rosters.\n> ", end="", flush=True)
+        print(f"\n{self.summary(computation)}\nUse results to see the rosters.\n> ", end="", flush=True)
 
-    def summary(self):
-        """Return the state of the current search, its time and the number of rosters as text."""
-        computation = self.computation
+    @staticmethod
+    def summary(computation):
+        """Return the state of a search, its time and the number of rosters as text."""
         run = computation.config.run
         if computation.ended:
             state = f"ended, {ENDINGS[computation.ending()]}"
@@ -164,7 +164,7 @@ class Console:
             rows.append([str(index + 1), str(process.pid), state,
                          str(shared.current[index] or "-"), f"{shared.finished[index]:,}",
                          f"{shared.found[index]:,}", f"{shared.steps[index]:,}"])
-        print(f"{self.summary()}\n{describe_table(rows)}")
+        print(f"{self.summary(self.computation)}\n{describe_table(rows)}")
 
     def watch(self):
         """Refresh the status until Enter is pressed. The refreshing ends by itself when the search ends."""
@@ -198,11 +198,11 @@ class Console:
         if computation is None:
             print("No search has been started.")
             return
-        config, rosters = self.computation.config, list(computation.rosters)
+        config, rosters = computation.config, list(computation.rosters)
         for number, roster in enumerate(rosters[:SHOWN_ROSTERS], 1):
             print(f"\nRoster {number}:\n{describe_roster(config, roster)}")
         broken = sum(bool(violations(config, roster)) for roster in rosters)
-        print(f"\n{self.summary()}\nStored rosters that break a rule: {broken}")
+        print(f"\n{self.summary(computation)}\nStored rosters that break a rule: {broken}")
         total = assignment_count(config)
         if computation.ended and computation.ending() in ("complete", "impossible") and total <= PROOF_LIMIT:
             valid = sum(1 for _ in brute_force(config))
