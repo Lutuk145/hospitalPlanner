@@ -18,14 +18,19 @@ CHECK_INTERVAL = 0.05
 STOP_GRACE = 2
 """Seconds the workers get to finish after a stop request. Then they are terminated."""
 
+STARTING, WORKING, PAUSED, FINISHED = range(4)
+"""States of a worker, stored in Shared.state."""
+
 
 class Shared:
     """Memory and synchronization primitives shared by the main process and the workers.
 
     counter_lock guards the counters taken (assigned tasks) and claimed (rosters counted towards the quota).
     send_lock guards the sending end of the pipe, because a pipe allows only one writer at a time.
-    stop is an event that asks all workers to finish.
-    current, finished and found have one item per worker. Only that worker writes to it, so no lock is needed.
+    stop is an event that asks all workers to finish. running is an event that is cleared during a pause.
+    state, current, finished, found and steps have one item per worker: its state, the number of its task,
+    the number of searched tasks, found rosters and tried teams.
+    Only that worker writes to its item, so no lock is needed.
     """
 
     def __init__(self, workers):
@@ -36,12 +41,16 @@ class Shared:
         self.counter_lock = multiprocessing.Lock()
         self.send_lock = multiprocessing.Lock()
         self.stop = multiprocessing.Event()
+        self.running = multiprocessing.Event()
+        self.running.set()
         self.receiver, self.sender = multiprocessing.Pipe(duplex=False)
         self.taken = RawValue("q", 0)
         self.claimed = RawValue("q", 0)
+        self.state = RawArray("q", workers)
         self.current = RawArray("q", workers)
         self.finished = RawArray("q", workers)
         self.found = RawArray("q", workers)
+        self.steps = RawArray("q", workers)
 
     def claim(self, counter, maximum):
         """Take the next number from a counter. No number is ever given to two workers.
@@ -60,6 +69,20 @@ class Shared:
                 return None
             counter.value += 1
             return counter.value
+
+    def checkpoint(self, index):
+        """Wait here during a pause. Called by a worker between tasks and at every heartbeat of the search.
+
+        The waiting is done by the operating system, a suspended worker does not use the processor.
+
+        :param index: position of the worker in the shared arrays
+        :return: False when the worker should finish
+        """
+        if not self.running.is_set():
+            self.state[index] = PAUSED
+            self.running.wait()
+        self.state[index] = WORKING
+        return not self.stop.is_set()
 
     def send(self, message):
         """Send a roster, or None as the last message of a worker. Waits while the pipe is full."""
@@ -86,11 +109,13 @@ def work(index, config, tasks, shared):
     """
     threading.Thread(target=exit_with_parent, daemon=True).start()
     solver = Solver(config)
-    while not shared.stop.is_set() and (task := shared.claim(shared.taken, len(tasks))):
+    while shared.checkpoint(index) and (task := shared.claim(shared.taken, len(tasks))):
         shared.current[index] = task
         if search_task(index, solver, tasks[task - 1], shared):
             shared.finished[index] += 1
+        shared.steps[index] = solver.placed
     shared.current[index] = 0
+    shared.state[index] = FINISHED
     shared.send(None)
 
 
@@ -115,90 +140,155 @@ def search_task(index, solver, prefix, shared):
                 shared.send(solver.as_dict())
             if run.mode == "limit" and number == run.limit:
                 shared.stop.set()
-        elif shared.stop.is_set():
-            return False
+        else:
+            shared.steps[index] = solver.placed
+            if not shared.checkpoint(index):
+                return False
     return True
 
 
-class Computation:
+class Computation(threading.Thread):
     """One run of the parallel search. A new run needs a new object.
 
-    tasks is the list of prefixes, processes the list of workers, rosters the list of stored rosters.
+    It is a thread of the main process, so that the console can accept commands during the search.
+    Only this thread writes to tasks, processes, rosters, obstacles, elapsed and ended. The console only reads them.
+
+    tasks is the list of prefixes, processes the list of started workers, rosters the list of stored rosters.
+    obstacles is the list of reasons why no roster can exist, error the text of an unexpected error.
+    elapsed is the search time in seconds without pauses. ended is True once all workers are gone.
     """
 
-    def __init__(self, config):
-        """Prepare a run. Nothing is started yet.
+    def __init__(self, config, on_end=lambda computation: None):
+        """Prepare a run. Nothing is started before start().
 
         :param config: validated Config
+        :param on_end: function called with this object from this thread when the run ends
         """
+        super().__init__(daemon=True)
         self.config = config
+        self.on_end = on_end
         self.shared = Shared(config.run.processes)
         self.tasks = []
         self.processes = []
         self.rosters = []
+        self.obstacles = []
+        self.error = None
+        self.elapsed = 0
+        self.paused = False
+        self.ended = False
         self.stop_reason = None
         self.kill_time = None
 
+    def pause(self):
+        """Suspend the workers. Each of them stops at its next checkpoint and waits without using the processor."""
+        self.paused = True
+        self.shared.running.clear()
+
+    def resume(self):
+        """Let the suspended workers continue exactly where they stopped."""
+        self.paused = False
+        self.shared.running.set()
+
     def stop(self, reason):
-        """Ask the workers to finish. Only the first call has an effect.
+        """Ask the workers to finish. Suspended workers are woken up, otherwise they would never notice it.
 
         :param reason: "timeout" or "interrupted"
         """
-        if self.stop_reason is None:
-            self.stop_reason = reason
-            self.kill_time = time.monotonic() + STOP_GRACE
-            self.shared.stop.set()
+        self.stop_reason = self.stop_reason or reason
+        self.kill_time = time.monotonic() + STOP_GRACE
+        self.shared.stop.set()
+        self.resume()
+
+    def cancel(self):
+        """Terminate the workers without waiting for them. The result is not complete and on_end is not called."""
+        self.stop_reason = "cancelled"
+        self.kill_time = time.monotonic()
 
     def run(self):
-        """Divide the work, start the workers and collect rosters until every worker finishes.
+        """Body of the thread: prepare the tasks, start the workers, collect rosters and clean up.
 
-        A worker that ends with an error may have held a lock and its task is lost.
-        The other workers are then terminated and the run ends as failed.
+        Workers that are still alive at the end are terminated, also after an unexpected error.
+        """
+        started = time.monotonic()
+        try:
+            solver = Solver(self.config)
+            self.obstacles = solver.obstacles()
+            if not self.obstacles:
+                self.tasks = solver.split(TASKS)
+                self._start_workers()
+                self._collect(started)
+        except Exception as error:
+            self.stop_reason = "failed"
+            self.error = repr(error)
+        finally:
+            for process in self.processes:
+                process.terminate()
+            for process in self.processes:
+                process.join()
+        self.ended = True
+        if self.stop_reason != "cancelled":
+            self.on_end(self)
+
+    def _start_workers(self):
+        """Start the processes one by one, unless the run is cancelled meanwhile.
 
         Windows sends Ctrl+C to every process of the console. A worker killed by it while starting
         would leave start() waiting forever. SetConsoleCtrlHandler(None, True) turns Ctrl+C off, the workers
         inherit that and keep it. The main process turns it on again after they are started.
         """
-        run = self.config.run
-        deadline = time.monotonic() + run.timeout
-        self.tasks = Solver(self.config).split(TASKS)
-        self.processes = [
-            multiprocessing.Process(target=work, args=(index, self.config, self.tasks, self.shared), daemon=True)
-            for index in range(run.processes)]
         ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
-        for process in self.processes:
-            process.start()
-        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+        try:
+            for index in range(self.config.run.processes):
+                if self.stop_reason == "cancelled":
+                    break
+                process = multiprocessing.Process(target=work, args=(index, self.config, self.tasks, self.shared),
+                                                  daemon=True)
+                process.start()
+                self.processes.append(process)
+        finally:
+            ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+
+    def _collect(self, last):
+        """Receive rosters until every worker sends its last message.
+
+        Ends early when a worker dies or when the time for a stop runs out. A worker that ends with an error
+        may have held a lock and its task is lost, so the whole run ends as failed.
+        The time is added up in small steps and the steps during a pause are left out.
+
+        :param last: time when the run started
+        """
+        run = self.config.run
         working = len(self.processes)
         while working:
+            now = time.monotonic()
+            if not self.paused:
+                self.elapsed += now - last
+            last = now
             if any(process.exitcode for process in self.processes):
                 self.stop_reason = self.stop_reason or "failed"
                 break
-            if self.kill_time and time.monotonic() > self.kill_time:
+            if self.kill_time and now > self.kill_time:
                 break
-            if run.mode == "timeout" and time.monotonic() > deadline:
+            if run.mode == "timeout" and self.elapsed > run.timeout and not self.stop_reason:
                 self.stop("timeout")
-            try:
-                if not self.shared.receiver.poll(CHECK_INTERVAL):
-                    continue
-            except InterruptedError:
-                continue
-            message = self.shared.receiver.recv()
-            if message is None:
-                working -= 1
-            else:
-                self.rosters.append(message)
-        for process in self.processes:
-            if working:
-                process.terminate()
-            process.join()
+            if self.shared.receiver.poll(CHECK_INTERVAL):
+                message = self.shared.receiver.recv()
+                if message is None:
+                    working -= 1
+                else:
+                    self.rosters.append(message)
 
     def count(self):
         """Return the number of rosters found so far by all workers, including those not stored."""
         return sum(self.shared.found)
 
     def ending(self):
-        """Return why a finished run ended: "complete", "limit", "timeout", "interrupted" or "failed"."""
-        if sum(self.shared.finished) == len(self.tasks):
+        """Return why a finished run ended.
+
+        :return: "impossible", "complete", "limit", "timeout", "interrupted", "failed" or "cancelled"
+        """
+        if self.obstacles:
+            return "impossible"
+        if self.stop_reason not in ("failed", "cancelled") and sum(self.shared.finished) == len(self.tasks):
             return "complete"
         return self.stop_reason or "limit"
