@@ -172,6 +172,24 @@ class Solver:
                 return False
         return True
 
+    def can_combine(self, doctor, groups):
+        """Check whether the rules let a doctor work in one slot of every group.
+
+        Only the rules of this doctor matter, other doctors are not placed. The roster is empty again afterwards.
+
+        :param groups: list of lists of slots in chronological order
+        """
+        if not groups:
+            return True
+        for slot in groups[0]:
+            if doctor in self.doctors[slot] and self._can_work(slot, doctor):
+                self._place(slot, (doctor,), 1)
+                possible = self.can_combine(doctor, groups[1:])
+                self._place(slot, (), -1)
+                if possible:
+                    return True
+        return False
+
     def _available_teams(self, slot):
         """Yield the teams whose members can all work in the slot, the least loaded team first.
 
