@@ -2,7 +2,7 @@
 
 import random
 from collections import Counter, deque
-from itertools import combinations
+from itertools import combinations, dropwhile
 
 from config import week_number
 from describe import format_date
@@ -185,7 +185,7 @@ class Solver:
                 self.counts[limit] += change
         self.roster[slot] = team
 
-    def search(self, first=0, last=None, minimums=True):
+    def search(self, first=0, last=None, minimums=True, position=()):
         """Fill the slots from first up to last (exclusive) in every admissible way.
 
         Yields True when self.roster holds a new roster. The caller must copy it before continuing.
@@ -195,11 +195,17 @@ class Solver:
         :param first: first slot to fill, earlier slots are taken as they are
         :param last: end of the filled range, None for all slots
         :param minimums: False skips the minimums of count rules, for a search in an isolated part
+        :param position: value of position() saved at a heartbeat, the search continues from there
         """
         last = len(self.slots) if last is None else last
         if minimums and self.unreachable:
             return
         stack = [self._available_teams(first)]
+        for slot, number in enumerate(position, first):
+            if slot > first:
+                self._place(slot - 1, next(stack[-1]), 1)
+                stack.append(self._available_teams(slot))
+            stack[-1] = dropwhile(self.teams[slot][number].__ne__, stack[-1])
         while stack:
             slot = first + len(stack) - 1
             if self.roster[slot]:
@@ -218,6 +224,19 @@ class Solver:
                 yield True
             else:
                 stack.append(self._available_teams(slot + 1))
+
+    def position(self, first):
+        """Describe where the search is at a heartbeat.
+
+        The last team has just been placed and its slot has not been evaluated yet.
+        A search that continues from here places the same team once more and evaluates it.
+        The teams before it in every slot are skipped, everything that begins with them has been searched.
+
+        :param first: first slot filled by the search
+        :return: list of indexes to self.teams, one for each filled slot
+        """
+        return [self.teams[slot].index(self.roster[slot])
+                for slot in range(first, len(self.slots)) if self.roster[slot]]
 
     def load(self, prefix):
         """Replace the roster with the teams of a prefix.
