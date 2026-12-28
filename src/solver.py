@@ -30,8 +30,9 @@ class Solver:
         """
         self.config = config
         self.slots = [(day, shift.name) for day in range(config.days) for shift in config.shifts
-                      if (demand := config.demand_for(day, shift.name)) and demand.doctors > 0]
-        self.teams = [self._prepare_teams(day, shift) for day, shift in self.slots]
+                      if (demand := config.demand_for(day, shift.name)) and demand.max > 0]
+        prepared = {}
+        self.teams = [self._prepare_teams(day, shift, prepared) for day, shift in self.slots]
         self.doctors = [{doctor for team in teams for doctor in team} for teams in self.teams]
         self.unwanted = [self._unwanted_doctors(day, shift) for day, shift in self.slots]
         self.roster = [()] * len(self.slots)
@@ -52,23 +53,39 @@ class Solver:
                 elif rule.type in ("consecutive", "succession"):
                     self._add_chains(rule, doctor)
 
-    def _prepare_teams(self, day, shift):
+    def _prepare_teams(self, day, shift, prepared):
         """List the teams that satisfy the demand and all rules of a single slot.
 
         The order is shuffled with a fixed seed. Equally loaded teams are then not tried in alphabetical order
         and every run gets the same tasks in the same order.
+
+        :param prepared: dict of the teams already listed for a demand and its rules. Similar slots share the teams,
+            which saves time and memory.
         """
         demand = self.config.demand_for(day, shift)
         rules = [rule for rule in self.config.rules if day in rule.days and shift in rule.shifts]
+        key = id(demand), tuple(id(rule) for rule in rules)
+        if key not in prepared:
+            prepared[key] = self._list_teams(demand, rules)
+        teams = list(prepared[key])
+        random.Random(f"{day} {shift}").shuffle(teams)
+        return teams
+
+    def _list_teams(self, demand, rules):
+        """List the teams that satisfy a demand and all rules that concern a single slot.
+
+        :param rules: rules whose days and shifts include the slot
+        """
         banned = {doctor for rule in rules if rule.type == "count" and rule.max == 0 for doctor in rule.doctors}
         holders = {doctor.name: doctor.qualifications for doctor in self.config.doctors}
         teams = []
-        for team in combinations([name for name in holders if name not in banned], demand.doctors):
-            qualified = all(sum(name in holders[doctor] for doctor in team) >= count
-                            for name, count in demand.qualified.items())
-            if qualified and all(self._team_respects(rule, team) for rule in rules):
-                teams.append(team)
-        random.Random(f"{day} {shift}").shuffle(teams)
+        names = [name for name in holders if name not in banned]
+        for size in range(demand.min, min(demand.max, len(names)) + 1):
+            for team in combinations(names, size):
+                qualified = all(sum(name in holders[doctor] for doctor in team) >= count
+                                for name, count in demand.qualified.items())
+                if qualified and all(self._team_respects(rule, team) for rule in rules):
+                    teams.append(team)
         return teams
 
     def _unwanted_doctors(self, day, shift):
@@ -277,12 +294,13 @@ class Solver:
     def obstacles(self):
         """Find simple reasons why no roster can exist.
 
-        Reports minimums that cannot be reached and a week or period with too few doctors for its shifts.
+        Reports minimums that cannot be reached, minimums that contradict the maximums of the same doctor
+        and a week or period with too few doctors for its shifts.
         Then days that cannot be staffed even on their own and, when there are none, pairs of neighbouring days.
 
         :return: list of messages, empty when no such reason was found
         """
-        found = list(self.unreachable) + self._shortage()
+        found = (self.unreachable or self._contradictions()) + self._shortage()
         for width in (1, 2):
             for day in range(self.config.days - width + 1):
                 window = [slot for slot, (slot_day, _) in enumerate(self.slots) if day <= slot_day < day + width]
@@ -291,6 +309,21 @@ class Solver:
                     found.append(f"{dates}: the shifts cannot be staffed.")
             if found:
                 break
+        return found
+
+    def _contradictions(self):
+        """Compare every minimum of a doctor with the number of shifts allowed by their maximums.
+
+        :return: list of messages
+        """
+        found = []
+        for doctor in self.config.doctors:
+            for limit in sorted(self._limits_in(doctor.name, range(len(self.slots)))):
+                minimum = self.limit_minimums[limit]
+                can = self._capacity(doctor.name, sorted(self.limit_slots[limit]), ("week", "day"))
+                if minimum > can:
+                    found.append(
+                        f"{doctor.name} needs at least {minimum} shifts, but the other rules allow at most {can}.")
         return found
 
     def _shortage(self):
@@ -309,15 +342,16 @@ class Solver:
                 where = f"week {number}" if period == "week" else "the whole period"
                 for shifts in [names] + [[name] for name in names]:
                     slots = [slot for slot in group if self.slots[slot][1] in shifts]
-                    need = sum(demands[slot].doctors for slot in slots)
+                    need = sum(demands[slot].min for slot in slots)
+                    most = sum(demands[slot].max for slot in slots)
                     can = sum(self._capacity(doctor.name, slots, inner) for doctor in doctors)
                     label = f"{where}, {' + '.join(shifts)}"
                     if can < need:
                         return [f"{label}: {need} places to fill, but the doctors can cover at most {can}."]
                     least = sum(max((self.limit_minimums[limit] for limit in self._limits_in(doctor.name, slots)
                                      if self.limit_slots[limit].issubset(slots)), default=0) for doctor in doctors)
-                    if least > need:
-                        return [f"{label}: {need} places to fill, but the minimums require at least {least}."]
+                    if least > most:
+                        return [f"{label}: {most} places to fill, but the minimums require at least {least}."]
                     for name in {name for slot in slots for name in demands[slot].qualified}:
                         places = [slot for slot in slots if name in demands[slot].qualified]
                         need = sum(demands[slot].qualified[name] for slot in places)

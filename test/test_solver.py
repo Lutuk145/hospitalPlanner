@@ -122,7 +122,8 @@ class BruteForceTest(unittest.TestCase):
             days = rng.randint(1, 3)
             demand = [{"doctors": 1}]
             if days < 3:
-                demand = [{"doctors": 2, "qualified": {"surgery": 1}}, {"doctors": 1, "shifts": ["night"]}]
+                demand = [{"doctors": rng.choice([2, {"min": 1, "max": 2}, {"min": 1}]), "qualified": {"surgery": 1}},
+                          {"doctors": 1, "shifts": ["night"]}]
             rules = [random_rule(rng, days) for _ in range(rng.randint(1, 4))]
             config = problem(rules, days, demand=demand, start="2027-01-09")
             with self.subTest(number=number, rules=rules):
@@ -150,6 +151,13 @@ class RuleMeaningTest(unittest.TestCase):
         solver = Solver(problem([{"type": "count", "doctors": ["Adam"], "min": 7}]))
         self.assertFalse(any(solver.search()))
         self.assertIn("Adam", solver.obstacles()[0])
+
+    def test_contradicting_rules(self):
+        """A minimum above the maximum of the same doctor is explained, also when the two rules differ in period."""
+        for other in ({"type": "count", "doctors": ["David"], "max": 2}, {"type": "count", "period": "day", "max": 1}):
+            with self.subTest(other=other):
+                solver = Solver(problem([{"type": "count", "doctors": ["David"], "min": 8}, other], days=7))
+                self.assertIn("David needs at least 8 shifts, but the other rules allow at most", solver.obstacles()[0])
 
     def test_weekly_shortage(self):
         """Every day can be staffed, but the weekly maximums do not add up to the need of the week."""

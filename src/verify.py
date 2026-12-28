@@ -1,6 +1,6 @@
 """Independent check of rosters. Shares no rule code with the solver, so that one can test the other."""
 
-from itertools import combinations, product
+from itertools import chain, combinations, product
 from math import comb, prod
 
 from config import week_number
@@ -19,7 +19,7 @@ def violations(config, roster):
         for shift in config.shifts:
             demand = config.demand_for(day, shift.name)
             team = roster.get((day, shift.name), ())
-            if len(set(team)) != len(team) or len(team) != (demand.doctors if demand else 0):
+            if len(set(team)) != len(team) or not (demand.min <= len(team) <= demand.max if demand else not team):
                 found.append(f"day {day}, {shift.name}: wrong number of doctors")
             for name, count in (demand.qualified.items() if demand else ()):
                 if sum(name in qualifications[doctor] for doctor in team) < count:
@@ -64,21 +64,23 @@ def _rule_holds(config, roster, rule):
 
 
 def _staffing(config):
-    """Return a dict of (day, shift name) to the headcount, without unstaffed shifts."""
-    return {(day, shift.name): demand.doctors for day in range(config.days) for shift in config.shifts
-            if (demand := config.demand_for(day, shift.name)) and demand.doctors > 0}
+    """Return a dict of (day, shift name) to the range of allowed headcounts, without unstaffed shifts."""
+    return {(day, shift.name): range(demand.min, demand.max + 1)
+            for day in range(config.days) for shift in config.shifts
+            if (demand := config.demand_for(day, shift.name)) and demand.max > 0}
 
 
 def assignment_count(config):
     """Return how many ways there are to staff all shifts when every rule is ignored."""
-    return prod(comb(len(config.doctors), headcount) for headcount in _staffing(config).values())
+    return prod(sum(comb(len(config.doctors), size) for size in sizes) for sizes in _staffing(config).values())
 
 
 def brute_force(config):
     """Yield every admissible roster by trying all assignments. Usable for small problems only."""
     staffing = _staffing(config)
     names = [doctor.name for doctor in config.doctors]
-    for teams in product(*(combinations(names, headcount) for headcount in staffing.values())):
+    choices = [chain.from_iterable(combinations(names, size) for size in sizes) for sizes in staffing.values()]
+    for teams in product(*choices):
         roster = dict(zip(staffing, teams))
         if not violations(config, roster):
             yield roster

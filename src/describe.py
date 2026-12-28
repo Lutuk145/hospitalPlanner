@@ -37,7 +37,8 @@ def _describe_names(names, everything, all_text):
 def describe_demand(config, demand):
     """Return one line about the staffing of the selected shifts."""
     shifts = _describe_names(demand.shifts, config.shifts, "all shifts")
-    text = f"{shifts}, {describe_days(config, demand.days)}: number of doctors {demand.doctors}"
+    count = demand.min if demand.min == demand.max else f"{demand.min} to {demand.max}"
+    text = f"{shifts}, {describe_days(config, demand.days)}: number of doctors {count}"
     for name, count in demand.qualified.items():
         text += f", qualified in {name}: at least {count}"
     return text

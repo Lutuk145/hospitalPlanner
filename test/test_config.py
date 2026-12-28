@@ -71,9 +71,17 @@ class DemandTest(unittest.TestCase):
         """The weekend entry replaces the general one, other days keep it."""
         config = parse(changed(demand=[
             {"doctors": 2}, {"doctors": 1, "shifts": ["day"], "days": {"weekdays": ["sat"]}}]))
-        self.assertEqual(config.demand_for(5, "day").doctors, 1)
-        self.assertEqual(config.demand_for(5, "night").doctors, 2)
-        self.assertEqual(config.demand_for(4, "day").doctors, 2)
+        self.assertEqual(config.demand_for(5, "day").min, 1)
+        self.assertEqual(config.demand_for(5, "night").min, 2)
+        self.assertEqual(config.demand_for(4, "day").min, 2)
+
+    def test_headcount_range(self):
+        """A range has both ends, a missing maximum means every doctor. An exact number has equal ends."""
+        cases = ((2, (2, 2)), ({"min": 1}, (1, 2)), ({"min": 1, "max": 5}, (1, 2)), ({"min": 3}, (3, 3)))
+        for value, expected in cases:
+            with self.subTest(value=value):
+                demand = parse(changed(demand=[{"doctors": value}])).demand[0]
+                self.assertEqual((demand.min, demand.max), expected)
 
     def test_unstaffed_shift(self):
         """A shift without a matching entry has no demand."""
@@ -125,6 +133,11 @@ class InvalidConfigTest(unittest.TestCase):
             ({"demand": []}, "empty"),
             ({"demand": [{"doctors": 1, "qualified": {"surgery": 2}}]}, "surgery"),
             ({"demand": [{"doctors": 1, "qualified": {"cardiology": 1}}]}, "cardiology"),
+            ({"demand": [{"doctors": "2"}]}, "doctors"),
+            ({"demand": [{"doctors": {"min": 0, "max": 2}}]}, "min"),
+            ({"demand": [{"doctors": {"min": 2, "max": 1}}]}, "max"),
+            ({"doctors": [{"name": f"D{number}"} for number in range(30)],
+              "demand": [{"doctors": {"min": 2}}]}, "narrower"),
             ({"run": {"mode": "fast"}}, "mode"),
             ({"run": {"limit": None}}, "limit"),
             ({"run": {"processes": 1000}}, "processes"),

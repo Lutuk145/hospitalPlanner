@@ -4,6 +4,7 @@ import json
 import os
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from math import comb
 
 VERSION = "0.5.0"
 """Application version, raised with every finished stage. A search continues only in the version that started it."""
@@ -23,6 +24,9 @@ MAX_DAYS = 366
 MAX_PROCESSES = 61
 """Upper bound of worker processes. Windows cannot wait for more than 63 handles at once."""
 
+MAX_TEAMS = 200_000
+"""Highest number of different teams for one shift. Every process keeps all of them in memory."""
+
 DAY_FIELDS = {"weekdays", "weeks", "dates", "from", "to", "except"}
 """Fields of a day selector."""
 
@@ -37,7 +41,7 @@ RULE_FIELDS = {
 """Rule type mapped to its required and optional fields."""
 
 
-class ConfigError(Exception):
+class ConfigError(ValueError):
     """Invalid configuration. Carries every problem found, not only the first one."""
 
     def __init__(self, errors):
@@ -76,12 +80,14 @@ class Doctor:
 class Demand:
     """Staffing of the selected shifts on the selected days.
 
-    doctors is the exact headcount. qualified maps a qualification to the minimum number of its holders.
+    min and max limit the headcount, they are equal for an exact number.
+    qualified maps a qualification to the minimum number of its holders.
     """
 
     shifts: tuple
     days: frozenset
-    doctors: int
+    min: int
+    max: int
     qualified: dict
 
 
@@ -323,6 +329,29 @@ def _parse_doctor(data):
     return Doctor(_text(data, "name"), tuple(qualifications))
 
 
+def parse_headcount(value, total):
+    """Read the number of doctors needed on a shift.
+
+    An exact number can be 0, which means an unstaffed shift. A range starts at 1.
+
+    :param value: whole number, or JSON object with "min" and optional "max" (default is every doctor)
+    :param total: number of doctors in the hospital
+    :return: tuple of the lowest and the highest headcount
+    :raises ConfigError: when the value is malformed or allows more than MAX_TEAMS different teams
+    """
+    if isinstance(value, dict):
+        _check_fields(value, {"min"}, {"max"})
+        low = _integer(value, "min", 1)
+        high = max(low, min(_integer(value, "max", low, default=total), total))
+    else:
+        low = high = _integer({"doctors": value}, "doctors", 0)
+    teams = sum(comb(total, size) for size in range(low, high + 1))
+    if teams > MAX_TEAMS:
+        raise ConfigError([f"{teams:,} different teams are possible for one shift, the maximum is {MAX_TEAMS:,}. "
+                           "Use a narrower range of the number of doctors."])
+    return low, high
+
+
 def _parse_demand(data, start, length, shifts, doctors):
     """Create a Demand from its JSON object.
 
@@ -335,16 +364,16 @@ def _parse_demand(data, start, length, shifts, doctors):
     :raises ConfigError: when a field is invalid, or when nobody holds a required qualification
     """
     _check_fields(data, {"doctors"}, {"shifts", "days", "qualified"})
-    headcount = _integer(data, "doctors", 0)
+    low, high = parse_headcount(data["doctors"], len(doctors))
     qualified = data.get("qualified", {})
     if not isinstance(qualified, dict):
         raise ConfigError(["'qualified' must be an object, for example {\"surgery\": 1}."])
     for name in qualified:
         if not any(name in doctor.qualifications for doctor in doctors):
             raise ConfigError([f"no doctor has the qualification '{name}'."])
-        _integer(qualified, name, 1, headcount)
+        _integer(qualified, name, 1, high)
     days = _select_days(data.get("days"), start, length)
-    return Demand(_choices(data, "shifts", shifts), days, headcount, qualified)
+    return Demand(_choices(data, "shifts", shifts), days, low, high, qualified)
 
 
 def _parse_rule(data, start, length, shifts, doctors):
@@ -493,7 +522,7 @@ def parse(raw):
                 for number, item in enumerate(items, 1) if not item.days]
     config = Config(name, start, length, shifts, doctors, demand, rules, run, tuple(warnings), raw)
     staffed = [config.demand_for(day, shift) for day in range(length) for shift in shift_names]
-    if not any(item and item.doctors for item in staffed):
+    if not any(item and item.max for item in staffed):
         raise ConfigError(["demand: no shift needs any doctor."])
     return config
 
