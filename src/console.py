@@ -113,12 +113,12 @@ class Console:
         if self.in_progress():
             print("A search is already in progress. Use resume to continue a suspended one, restart to begin again.")
             return
-        self.launch(self.config, Journal(new_path(self.folder)))
-        print("The search has started. Use status or watch to see the progress.")
+        self.launch(Journal(new_path(self.folder)))
+        print(f"The search has started ({self.config.name}). Use status or watch to see the progress.")
 
-    def launch(self, config, journal, history=None):
+    def launch(self, journal, history=None):
         """Start a Computation and warn when it is not being recorded. The parameters are described there."""
-        self.computation = Computation(config, self.announce, journal, history)
+        self.computation = Computation(self.config, self.announce, journal, history)
         self.computation.start()
         self.warn()
 
@@ -145,6 +145,10 @@ class Console:
                   f"Finished tasks: {history.finished():,} of {history.total:,}, found rosters: {history.count():,}.\n"
                   "Use continue to go on with it.\n")
 
+    def is_current(self, path):
+        """Return whether a journal belongs to the search in progress."""
+        return self.in_progress() and self.computation.journal.path == path
+
     def read(self, number):
         """Read a recorded search.
 
@@ -163,6 +167,8 @@ class Console:
     def continue_search(self, number=None):
         """Continue an interrupted search with its own configuration, from the saved positions of its workers.
 
+        The configuration also replaces the current one, so that restart begins the same search again.
+
         :param number: number of the search, None for the last interrupted one
         """
         if self.in_progress():
@@ -180,7 +186,8 @@ class Console:
         elif history.version != VERSION:
             print(f"Search {number} cannot continue, it was started in version {history.version}.")
         else:
-            self.launch(history.config, Journal(history.path, history.size), history)
+            self.config = history.config
+            self.launch(Journal(history.path, history.size), history)
             print(f"Search {number} ({history.config.name}) continues with {history.count():,} rosters found so far.")
 
     def restart(self):
@@ -297,7 +304,7 @@ class Console:
                     rows.append([str(number), "", "", "", "", "damaged file"])
                     continue
                 state = ENDINGS[last["reason"]] if last["event"] == "end" else ENDINGS["unfinished"]
-                if self.in_progress() and self.computation.journal.path == path:
+                if self.is_current(path):
                     state = "in progress"
                 rows.append([str(number), first["time"][:19].replace("T", " "), last["time"][:19].replace("T", " "),
                              first["config"]["name"], first["config"].get("run", {}).get("mode", "all"), state])
@@ -313,7 +320,8 @@ class Console:
                     row += [f"{active.total_seconds():.1f} s", f"{activity.tasks:,}", f"{activity.rosters:,}",
                             f"{activity.tried:,}"]
                 rows.append(row + [""] * (len(rows[0]) - len(row)))
-            print(f"{self.summary(history)}\n\n{describe_table(rows)}\n\nLast events:")
+            computation = self.computation if self.is_current(history.path) else history
+            print(f"{self.summary(computation)}\n\n{describe_table(rows)}\n\nLast events:")
             for record in history.events:
                 details = ", ".join(f"{key} {value}" for key, value in record.items()
                                     if key in ("task", "found", "reason", "error", "count"))
@@ -327,7 +335,8 @@ class Console:
 
         :param number: number of a recorded search, None for the search started in this window
         """
-        computation = self.computation if number is None else self.read(number)
+        current = number is None or self.is_current(journals(self.folder).get(number))
+        computation = self.computation if current else self.read(number)
         if computation is None:
             if number is None:
                 print("No search has been started in this window. Use log for the list of recorded searches.")

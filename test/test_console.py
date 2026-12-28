@@ -154,6 +154,23 @@ class ConsoleTest(unittest.TestCase):
         self.console.continue_search()
         self.assertEqual(self.console.computation.config.name, load(ROOT / "config" / "O4V.json").name)
         self.wait(lambda: self.console.computation.count() > count)
+        self.console.restart()
+        self.assertEqual(self.console.computation.config.name, load(ROOT / "config" / "O4V.json").name)
+
+    def test_log_of_the_running_search(self):
+        """The search in progress is shown as such, not as an interrupted one, also when it is suspended."""
+        (self.console.folder / "0001.jsonl").write_text('{"nonsense": 1}\n', encoding="utf-8")
+        self.start()
+        for state in ("running", "suspended"):
+            self.console.log()
+            self.console.log(2)
+            self.console.results(2)
+            self.assertEqual(self.output.getvalue().count(f"Search: {state}"), 2)
+            self.console.pause()
+        self.assertIn("in progress", self.output.getvalue())
+        self.assertIn("damaged file", self.output.getvalue())
+        self.assertNotIn("INTERRUPTED", self.output.getvalue())
+        self.assertTrue(self.console.in_progress())
 
     def test_what_can_continue(self):
         """Stop and restart close a search, quit does not. A search of another version is refused."""

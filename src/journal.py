@@ -82,13 +82,18 @@ def read_record(line):
 def read_ends(path):
     """Return the first and the last complete record of a journal without reading the whole file.
 
-    :return: pair of records, both None when the file has no complete first line
+    :return: pair of records, both None when the file cannot be read or does not begin with the record "search"
     """
-    with open(path, "rb") as file:
-        first = read_record(file.readline())
-        file.seek(max(0, path.stat().st_size - TAIL))
-        records = [record for line in file if (record := read_record(line))]
-    return first, records[-1] if first and records else first
+    try:
+        with open(path, "rb") as file:
+            first = read_record(file.readline())
+            file.seek(max(0, path.stat().st_size - TAIL))
+            records = [record for line in file if (record := read_record(line))]
+    except OSError:
+        return None, None
+    if not isinstance(first, dict) or first.get("event") != "search":
+        return None, None
+    return first, records[-1] if records else first
 
 
 def to_roster(items):
@@ -109,6 +114,7 @@ class Journal:
         :param path: Path of the journal, None for no journal
         :param size: length of the valid part in bytes, the incomplete rest is cut off; 0 for a new file
         """
+        self.path = path
         self.lock = threading.Lock()
         self.file = None
         self.error = None

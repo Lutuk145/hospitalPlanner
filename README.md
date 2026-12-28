@@ -216,6 +216,7 @@ time, PID, name of the thread or worker, event and its details. Lines are only a
 
 A search can continue after `quit`, a closed window, a crash and a killed worker. `stop`, `restart`, the limit and the timeout close it.
 It continues with its own configuration, also when another one is loaded. The time from before the interruption counts towards the timeout.
+The table in `status` counts only the work since the continuation, the lines above it count everything.
 A search started in another version of the application can be viewed, but cannot continue, because the order of the search may have changed.
 
 When the folder is not writable or the disk is full, the application prints a warning and searches without recording.
