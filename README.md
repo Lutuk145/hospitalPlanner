@@ -8,13 +8,14 @@ The hospital, the doctors and the rules are described in a configuration. The so
 | Author | Lutuk145 (full name and class: TO BE ADDED) |
 | Contact | lukas.knej@gmail.com |
 | School | SPŠE Ječná |
-| Version | 0.4.0 |
+| Version | 0.5.0 |
 | Type | School project |
 
 ## Status
 
-Version 0.4.0 loads a situation from JSON, prints how it was understood and searches for rosters in several processes.
-The search is controlled by commands while it is running. The stored rosters are kept in memory only.
+Version 0.5.0 loads a situation from JSON, prints how it was understood and searches for rosters in several processes.
+The search is controlled by commands while it is running. Every search is recorded on the disk
+and an interrupted one can continue, also after a crash of the application or of Windows.
 
 ## Running
 
@@ -42,14 +43,16 @@ py -m unittest discover -s test
 | `resume` | continue exactly where the search was suspended |
 | `restart` | throw the search away and start again from the beginning |
 | `stop` | end the search and keep the rosters found so far |
-| `results` | the first ten rosters and their check, also during the search |
+| `results`, `results 3` | the first ten rosters and their check, also during the search; with a number those of a recorded search |
+| `continue`, `continue 3` | go on with the last interrupted search, or with the search of the given number |
+| `log`, `log 3` | list of all recorded searches, or the activity of every process and thread in one of them |
 | `help` | list of commands |
 | `quit`, Ctrl+C | end the application and all its processes at once |
 
 The end of the search is announced by itself. A closed window also ends all processes.
 After Ctrl+C the Windows launcher asks `Terminate batch job (Y/N)?`, the application has already ended at that moment. `quit` does not ask.
 Commands are not read during `watch`, Enter has to be pressed first.
-A new `start` after a finished search discards the previous rosters.
+Rosters of earlier searches stay in the journal, `log` lists them and `results 3` shows those of search 3.
 
 The table in `status` shows for every worker its PID, its state (`starting`, `working`, `paused`, `finished`, `terminated`),
 the number of its current task, the number of finished tasks, found rosters and tried teams.
@@ -62,12 +65,14 @@ the number of its current task, the number of finished tasks, found rosters and 
 | `src/describe.py` | readable description of a configuration |
 | `src/solver.py` | backtracking search and its division into tasks |
 | `src/parallel.py` | worker processes, synchronization, search modes |
+| `src/journal.py` | recording of searches, reading them back, lock of the folder |
 | `src/console.py` | commands that control the search |
 | `src/verify.py` | independent check of rosters, brute force |
 | `src/main.py` | entry point |
 | `config/` | example situations |
 | `test/` | tests |
 | `bin/` | launcher |
+| `logs/` | journals of the searches, created on the first start |
 
 ## Configuration
 
@@ -155,19 +160,21 @@ Two tasks never have the same beginning and no task is given to two workers, so 
 | Primitive | Used for | Reason |
 |---|---|---|
 | `Lock` (`counter_lock`) | taking the next task, counting rosters towards the limit | reading and raising a counter must be one indivisible step |
+| `threading.Lock` (in `Journal`) | writing to the journal | the main thread records commands while the supervising thread records the workers |
+| file lock (`logs/lock`) | second instance | Windows releases it by itself, also after a crash |
 | `Lock` (`send_lock`) | writing to the pipe | a pipe allows only one writer at a time |
-| `Pipe` | rosters from the workers to the main process | a full pipe makes the workers wait, so unsent rosters do not pile up |
+| `Pipe` | rosters and events from the workers to the main process | a full pipe makes the workers wait, so unsent rosters do not pile up |
 | `Event` (`stop`) | request to finish | one signal for all workers |
 | `Event` (`running`) | pause | a suspended worker sleeps in `wait()` and does not use the processor |
 | `RawValue`, `RawArray` | counters and the state of the workers | each item of an array is written by a single worker and needs no lock |
 
-A worker never holds both locks at once, so the workers cannot block each other in a circle.
+A worker never holds two locks at once, so the workers cannot block each other in a circle.
 
 - **Timeout:** the time includes the preparation of the tasks and the start of the processes. Pauses are left out.
 - **Stop during a pause:** the workers are woken up, otherwise they would never notice the request.
 - **Quit and restart:** the processes are terminated without waiting, because their results are not needed any more.
 - **Worker that does not stop:** it is terminated 2 seconds after the time limit or the command `stop`.
-- **Killed worker:** it may have held a lock and its task is lost. The other workers are terminated and the result is marked as incomplete.
+- **Killed worker:** it may have held a lock and its task is lost. The other workers are terminated and the result is marked as incomplete. `continue` finishes the search.
 - **Ctrl+C:** only the main process reacts to it. The workers are started with Ctrl+C turned off.
 - **Killed main process:** each worker has a thread that waits for the end of the main process and then ends the worker.
 
@@ -180,6 +187,41 @@ VT2, all 4 066 278 rosters, processor with 16 logical cores:
 The time depends on what else the computer is doing, with two processes it varied between 12 and 20 s.
 Two separate programs that share nothing also slowed each other down (20 s alone, 31 s side by side), so the synchronization is not the cause.
 
+## Recording and continuing
+
+Every search has its own journal `logs/0001.jsonl`, `logs/0002.jsonl` and so on. It is a text file with one JSON object per line:
+time, PID, name of the thread or worker, event and its details. Lines are only added, never changed. The application deletes no journals.
+
+| Event | Written by | Meaning |
+|---|---|---|
+| `search` | main thread | start, with the version and the whole configuration |
+| `tasks` | supervising thread | number of prepared tasks |
+| `started`, `ended` | worker | begin and end of the process |
+| `task`, `done` | worker | begin and end of a task, `found` is the number of rosters in the task so far |
+| `position` | worker | exact place in the task and the number of rosters found before it |
+| `roster` | worker | stored roster |
+| `paused`, `resumed` | worker | the worker really stopped and continued |
+| `pause`, `resume`, `quit`, `restarted` | main thread | command of the user |
+| `stop` | main or supervising thread | command of the user or the timeout |
+| `continue` | main thread | the search continues after an interruption |
+| `failed`, `terminated`, `end` | supervising thread | end of the run, only `end` closes the search |
+
+1. The workers send their events through the pipe. Only the main process writes to the file, so two lines never mix.
+2. Every line is handed over to Windows at once, so it survives a crash of the application. Once a second it is forced to the disk, so that it also survives a crash of Windows.
+3. A worker saves its position every 3 seconds and before a pause. After a crash at most about 3 to 4 seconds of work are repeated.
+4. When the application starts, it announces the last interrupted search. Nothing continues without the command `continue`.
+5. The same configuration always gives the same tasks. Finished tasks are left out, the others continue from their saved position.
+6. A roster recorded after the last saved position of its worker is ignored, because it will be found again. No roster is therefore counted twice.
+7. A last line that was not written completely is cut off.
+
+A search can continue after `quit`, a closed window, a crash and a killed worker. `stop`, `restart`, the limit and the timeout close it.
+It continues with its own configuration, also when another one is loaded. The time from before the interruption counts towards the timeout.
+A search started in another version of the application can be viewed, but cannot continue, because the order of the search may have changed.
+
+When the folder is not writable or the disk is full, the application prints a warning and searches without recording.
+Only one instance can run from one folder, a second one refuses to start. Copies in different folders do not affect each other.
+With 16 workers and a planning period of four weeks the journal grows by about 7 MB per hour.
+
 ## Correctness
 
 - The solver (`solver.py`) places one team after another in chronological order and returns as soon as a rule cannot be met. Two teams of one shift never contain the same doctors, so no roster is found twice.
@@ -187,6 +229,8 @@ Two separate programs that share nothing also slowed each other down (20 s alone
 - When a complete search has at most 100 000 possible assignments, the number of rosters is compared with brute force.
 - The tests compare the solver with brute force on 300 random problems.
 - The tests check that VT2 has the same number of rosters with 3 and 8 processes as in a single search.
+- The tests cut a journal after every line and continue the search from it, twice in a row. The number of rosters is always exact and none is repeated.
+- The tests kill the running application twice in the middle of VT2 and then finish it with the exact number of rosters.
 - Before the search the application looks for simple reasons why no roster exists: a week or the whole period with too few doctors or holders of a qualification, or a day or a pair of neighbouring days that cannot be staffed. Such a reason is printed instead of searching.
 - Less loaded doctors are tried first, so that nobody uses up their limit early.
 
@@ -209,6 +253,7 @@ The command `restart` waits for the preparation of the tasks to finish, here abo
 
 | Version | Changes |
 |---|---|
+| 0.5.0 | recording of searches, continuing after an interruption, activity log, protection against a second instance |
 | 0.4.0 | control during the search: status, watch, pause, resume, restart, stop, quit |
 | 0.3.0 | parallel search in several processes, all three modes |
 | 0.2.0 | search in a single process, independent check, reasons why no roster exists |
