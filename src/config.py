@@ -5,6 +5,9 @@ import os
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
+VERSION = "0.5.0"
+"""Application version, raised with every finished stage. A search continues only in the version that started it."""
+
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 """Weekday names accepted in JSON, indexed like date.weekday()."""
 
@@ -121,7 +124,7 @@ class Config:
     """Validated configuration of one planning problem.
 
     start is the first date. days is the period length. warnings holds non-fatal messages
-    about items that have no effect.
+    about items that have no effect. raw is the JSON object the configuration was made from.
     """
 
     name: str
@@ -133,6 +136,7 @@ class Config:
     rules: tuple
     run: RunOptions
     warnings: tuple
+    raw: dict
 
     def date_of(self, day):
         """Return the calendar date of a zero-based day index.
@@ -487,7 +491,7 @@ def parse(raw):
     warnings = [f"{key} {number}: no selected day lies in the planning period, the item has no effect."
                 for key, items in (("demand", demand), ("rules", rules))
                 for number, item in enumerate(items, 1) if not item.days]
-    config = Config(name, start, length, shifts, doctors, demand, rules, run, tuple(warnings))
+    config = Config(name, start, length, shifts, doctors, demand, rules, run, tuple(warnings), raw)
     staffed = [config.demand_for(day, shift) for day in range(length) for shift in shift_names]
     if not any(item and item.doctors for item in staffed):
         raise ConfigError(["demand: no shift needs any doctor."])
