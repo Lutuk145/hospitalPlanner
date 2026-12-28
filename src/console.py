@@ -1,13 +1,22 @@
 """Commands that control the search while it is running."""
 
+import json
 import os
+import re
 import threading
+from functools import partial
+from pathlib import Path
 
-from config import VERSION, ConfigError
-from describe import describe_roster, describe_table
+from config import VERSION, ConfigError, load
+from describe import describe_config, describe_roster, describe_table, number_lines
+from ethics import risks
 from journal import History, Journal, journals, new_path, read_ends
 from parallel import FINISHED, Computation
 from verify import assignment_count, brute_force, violations
+from wizard import Cancelled, agree, ask, create, edit, print_errors, to_index
+
+CONFIGS = Path(__file__).resolve().parent.parent / "config"
+"""Folder of the commands load and save."""
 
 SHOWN_ROSTERS = 10
 """Number of rosters printed by the results command."""
@@ -43,7 +52,10 @@ NUMBERED = ("continue", "results", "log")
 class Console:
     """Reads commands in the main thread. The search runs in the thread of the current Computation.
 
-    computation is the last search started in this window, None before the first one.
+    computation is the last search started in this window, None before the first one. It keeps its own configuration,
+    config is the one for the next start.
+    accepted is the configuration without search settings whose risks the user agreed with.
+    unsaved is True after a change that is not in any file.
     """
 
     def __init__(self, config, folder):
@@ -55,7 +67,14 @@ class Console:
         self.config = config
         self.folder = folder
         self.computation = None
+        self.accepted = None
+        self.unsaved = False
         self.commands = {
+            "show": (self.show, "show the hospital, its rules and the search settings"),
+            "edit": (self.edit, "change the rules, staffing, doctors, shifts or search settings, also during a search"),
+            "new": (self.new, "enter a new hospital"),
+            "load": (self.load, "open a hospital from the folder config"),
+            "save": (self.save, "save the current hospital to the folder config"),
             "start": (self.start, "start the search"),
             "status": (self.status, "show the progress and what every worker is doing"),
             "watch": (self.watch, "show the status every second until Enter is pressed"),
@@ -77,17 +96,29 @@ class Console:
         try:
             self.offer()
             while (line := input("> ").strip().lower()) != "quit":
-                command, _, number = line.partition(" ")
-                if command in self.commands and not number:
-                    self.commands[command][0]()
-                elif command in NUMBERED and number.isdecimal():
-                    self.commands[command][0](int(number))
-                elif line:
-                    print(f"Unknown command: {line}. Type help for the list of commands.")
+                try:
+                    self.execute(line)
+                except Cancelled:
+                    print("Cancelled, nothing was changed.")
+                except ConfigError as error:
+                    print_errors(error)
         except (KeyboardInterrupt, EOFError):
             print()
         finally:
             self.cancel("quit", QUIT_WAIT)
+
+    def execute(self, line):
+        """Run one command.
+
+        :param line: command in lower case, with a number of a search where it is allowed
+        """
+        command, _, number = line.partition(" ")
+        if command in self.commands and not number:
+            self.commands[command][0]()
+        elif command in NUMBERED and number.isdecimal():
+            self.commands[command][0](int(number))
+        elif line:
+            print(f"Unknown command: {line}. Type help for the list of commands.")
 
     def in_progress(self):
         """Return whether a search is running, being prepared or suspended."""
@@ -108,11 +139,92 @@ class Console:
         print("\nCommands:")
         print(describe_table([[name, text] for name, (_, text) in self.commands.items()]))
 
+    def show(self):
+        """Print the current configuration."""
+        print(describe_config(self.config))
+
+    def edit(self):
+        """Change the current configuration in the menu of the wizard."""
+        self.use(edit(self.config))
+
+    def new(self):
+        """Enter a new hospital and offer the menu for its rules."""
+        if self.may_replace():
+            self.use(edit(create()))
+
+    def load(self):
+        """Let the user choose a file from the folder CONFIGS and open it."""
+        names = sorted(path.stem for path in CONFIGS.glob("*.json"))
+        print(number_lines(names))
+        if self.may_replace():
+            config = load(CONFIGS / f"{names[ask('Which one?', partial(to_index, names))]}.json")
+            print(describe_config(config))
+            self.use(config, saved=True)
+
+    def save(self):
+        """Write the current configuration to a file in the folder CONFIGS. An existing file needs an agreement."""
+        name = ask("Name of the file, for example VT2")
+        if not re.fullmatch(r"[\w -]+", name):
+            print("Use only letters, digits, spaces, - and _.")
+            return
+        path = CONFIGS / f"{name}.json"
+        if path.exists() and not agree(f"The file {path.name} already exists. Overwrite it?"):
+            return
+        try:
+            path.write_text(json.dumps(self.config.raw, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError as error:
+            print(f"The file cannot be saved: {error.strerror}.")
+            return
+        self.unsaved = False
+        print(f"Saved to {path}")
+
+    def may_replace(self):
+        """Ask before unsaved changes are lost. Return True when the configuration can be replaced."""
+        return not self.unsaved or agree("The current hospital has unsaved changes. Throw them away?")
+
+    def use(self, config, saved=False):
+        """Make a configuration current. A search in progress keeps the old one, so its restart is offered.
+
+        :param saved: True when the configuration comes from a file
+        """
+        changed = config.raw != self.config.raw
+        self.config = config
+        self.unsaved = not saved and (changed or self.unsaved)
+        if not changed:
+            print("The configuration is the same as before.")
+        elif not self.in_progress():
+            print("Use start to search." if saved else "Use start to search, save to keep the changes in a file.")
+        elif agree("The search in progress still uses the old configuration. Restart it with the new one?"):
+            self.restart()
+        else:
+            print("The old search goes on. The new configuration is used by the next start or restart.")
+
+    def accept_risks(self):
+        """Print what the rules allow although it is harmful and ask whether to search anyway.
+
+        The answer yes is valid until something else than the search settings changes.
+
+        :return: True when the search can start
+        """
+        content = {**self.config.raw, "run": None}
+        found = risks(self.config) if content != self.accepted else []
+        for text in found:
+            print(f"WARNING: {text}")
+        if found and not agree("Search anyway?"):
+            print("The search was not started. Use edit to change the rules.")
+            return False
+        self.accepted = content
+        return True
+
     def start(self):
         """Start a new search unless one is in progress."""
         if self.in_progress():
             print("A search is already in progress. Use resume to continue a suspended one, restart to begin again.")
-            return
+        elif self.accept_risks():
+            self.begin()
+
+    def begin(self):
+        """Start a new search with the current configuration."""
         self.launch(Journal(new_path(self.folder)))
         print(f"The search has started ({self.config.name}). Use status or watch to see the progress.")
 
@@ -185,15 +297,20 @@ class Console:
             print(f"Search {number} cannot continue: {ENDINGS[history.reason]}.")
         elif history.version != VERSION:
             print(f"Search {number} cannot continue, it was started in version {history.version}.")
-        else:
+        elif self.may_replace():
             self.config = history.config
+            self.unsaved = False
             self.launch(Journal(history.path, history.size), history)
             print(f"Search {number} ({history.config.name}) continues with {history.count():,} rosters found so far.")
 
     def restart(self):
-        """Terminate the current search and start a new one from the beginning."""
-        self.cancel("restarted")
-        self.start()
+        """Terminate the current search and start a new one from the beginning.
+
+        The risks are accepted first. A refusal leaves the current search running.
+        """
+        if self.accept_risks():
+            self.cancel("restarted")
+            self.begin()
 
     def pause(self):
         """Suspend the search."""
@@ -242,7 +359,8 @@ class Console:
         else:
             state = "running" if computation.processes else "preparing the tasks"
         limit = f" of at most {run.timeout} s" if run.mode == "timeout" else ""
-        lines = [f"Search: {state}", f"Time without pauses: {computation.elapsed:.1f} s{limit}",
+        lines = [f"Hospital: {computation.config.name}", f"Search: {state}",
+                 f"Time without pauses: {computation.elapsed:.1f} s{limit}",
                  f"Finished tasks: {computation.finished():,} of {computation.total:,}",
                  f"Found rosters: {computation.count():,}, stored: {len(computation.rosters):,}"]
         lines += [f"  - {reason}" for reason in computation.obstacles]
@@ -263,6 +381,8 @@ class Console:
                          str(shared.current[index] or "-"), f"{shared.finished[index]:,}",
                          f"{shared.found[index]:,}", f"{shared.steps[index]:,}"])
         print(f"{self.summary(self.computation)}\n{describe_table(rows)}")
+        if self.computation.config.raw != self.config.raw:
+            print("This search uses an older configuration than the command show prints.")
         self.warn()
 
     def watch(self):

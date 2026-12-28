@@ -35,6 +35,9 @@ class ConsoleTest(unittest.TestCase):
         config.raw["run"] = {"mode": "all", "processes": 4}
         self.console = Console(parse(config.raw), Path(folder.name))
         self.addCleanup(lambda: self.console.cancel("quit"))
+        answers = patch("builtins.input", return_value="y")
+        answers.start()
+        self.addCleanup(answers.stop)
 
     def wait(self, condition):
         """Wait until a condition is met, at most 10 seconds."""
@@ -193,6 +196,61 @@ class ConsoleTest(unittest.TestCase):
             self.console.continue_search(3)
         self.assertIn("Search 3 cannot continue, it was started in version", self.output.getvalue())
         self.assertFalse(self.console.in_progress())
+
+    def test_risks_need_an_agreement(self):
+        """A refusal starts nothing. The agreement is valid until the rules change, search settings do not matter."""
+        with patch("builtins.input", return_value="n"):
+            self.console.start()
+            self.assertIsNone(self.console.computation)
+        self.start()
+        with patch("builtins.input", side_effect=AssertionError("no question expected")):
+            self.console.restart()
+        searching = self.console.computation
+        with patch("builtins.input", side_effect=["15", "", "3", "", "", "y"]):
+            self.console.edit()
+        self.assertIsNot(self.console.computation, searching)
+        self.assertEqual(self.console.computation.config.run.processes, 3)
+
+    def test_change_during_the_search(self):
+        """The old search goes on with the old rules, unless the user agrees with both the restart and the risks."""
+        self.start()
+        old, rules = self.console.computation, len(self.console.config.rules)
+        for answers in (["n"], ["y", "n"]):
+            with patch("builtins.input", side_effect=["1", "4", "Jana", "5", "", "", "", ""] + answers):
+                self.console.edit()
+            self.assertIs(self.console.computation, old)
+            self.assertTrue(self.console.in_progress())
+            self.assertEqual(len(old.config.rules), rules)
+        self.assertEqual(len(self.console.config.rules), rules + 2)
+        self.console.status()
+        self.assertIn("This search uses an older configuration", self.output.getvalue())
+        self.console.restart()
+        self.assertEqual(len(self.console.computation.config.rules), rules + 2)
+        self.wait(lambda: self.console.computation.count())
+
+    def test_save_and_load(self):
+        """A saved hospital can be opened again. Overwriting and losing changes need an agreement."""
+        with patch("console.CONFIGS", self.console.folder):
+            with patch("builtins.input", side_effect=["14", "Jiří", "", "", "", "../x", "save", "my file"]):
+                self.console.edit()
+                self.console.save()
+                with contextlib.suppress(StopIteration):
+                    self.console.loop()
+            self.assertEqual([path.name for path in self.console.folder.glob("*.json")], ["my file.json"])
+            self.assertFalse(self.console.unsaved)
+            with patch("builtins.input", side_effect=["14", "Other", "", "", "", "my file", "n", "n"]):
+                self.console.edit()
+                self.console.save()
+                self.console.load()
+            self.assertEqual(self.console.config.name, "Other")
+            with patch("builtins.input", side_effect=["y", "1"]):
+                self.console.load()
+            self.assertEqual((self.console.config.name, self.console.unsaved), ("Jiří", False))
+            (self.console.folder / "a.json").write_text("{", encoding="utf-8")
+            with patch("builtins.input", side_effect=["load", "1", "load", "", "new", "", "quit"]):
+                self.console.loop()
+        self.assertIn("is not valid JSON", self.output.getvalue())
+        self.assertEqual(self.console.config.name, "Jiří")
 
     def test_unexpected_error(self):
         """An error in the thread of the search is announced and the console stays usable."""

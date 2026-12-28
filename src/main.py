@@ -1,14 +1,14 @@
 """Command line entry point of the hospital shift planner."""
 
 import sys
-from pathlib import Path
 
 from config import VERSION, ConfigError, load
-from console import Console
+from console import CONFIGS, Console
 from describe import describe_config
 from journal import LOGS, lock_folder
+from wizard import print_errors
 
-DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config" / "VO1.json"
+DEFAULT_CONFIG = CONFIGS / "VO1.json"
 """Configuration used when no path is given on the command line."""
 
 
@@ -32,9 +32,7 @@ def main():
     try:
         config = load(path)
     except ConfigError as error:
-        print("The configuration contains errors:")
-        for message in error.errors:
-            print(f"  - {message}")
+        print_errors(error)
         return 1
     print(describe_config(config))
     Console(config, LOGS).loop()
