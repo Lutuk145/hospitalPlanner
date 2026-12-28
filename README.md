@@ -8,12 +8,13 @@ The hospital, the doctors and the rules are described in a configuration. The so
 | Author | Lutuk145 (full name and class: TO BE ADDED) |
 | Contact | lukas.knej@gmail.com |
 | School | SPŠE Ječná |
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Type | School project |
 
 ## Status
 
-Version 0.5.0 loads a situation from JSON, prints how it was understood and searches for rosters in several processes.
+Version 0.6.0 loads a situation from JSON or asks for it step by step, prints how it was understood
+and searches for rosters in several processes. The rules can be changed at any time, also during a search.
 The search is controlled by commands while it is running. Every search is recorded on the disk
 and an interrupted one can continue, also after a crash of the application or of Windows.
 
@@ -36,6 +37,10 @@ py -m unittest discover -s test
 
 | Command | Meaning |
 |---|---|
+| `show` | the current hospital, its rules and the search settings |
+| `edit` | menu for changing the rules, staffing, doctors, shifts and search settings, also during a search |
+| `new` | enter a new hospital |
+| `load`, `save` | open a hospital from the folder `config/`, or save the current one there |
 | `start` | start the search |
 | `status` | progress and the activity of every worker |
 | `watch` | the status refreshed every second until Enter is pressed |
@@ -57,12 +62,62 @@ Rosters of earlier searches stay in the journal, `log` lists them and `results 3
 The table in `status` shows for every worker its PID, its state (`starting`, `working`, `paused`, `finished`, `terminated`),
 the number of its current task, the number of finished tasks, found rosters and tried teams.
 
+## Entering a situation
+
+`new` asks for the name, the first day, the number of days, the doctors and the number of doctors on each shift.
+A day shift (07:00) and a night shift (19:00) of 12 hours and the rule of at most one shift a day are prepared.
+Then the menu of `edit` opens. Enter accepts the value in brackets. Where there is none, Enter cancels the question.
+
+- **Choosing** doctors, shifts and items: numbers or names separated by commas.
+- **Doctors:** names separated by commas, or only their number. The number 10 creates `Doctor 1` to `Doctor 10`.
+- **Number of doctors on a shift:** `2`, `2-3`, or `2+` for at least two. `0` means that the shift is not staffed.
+- **Days:** `mon wed`, `workdays`, `weekend`, `week 2`, `weeks 1-2`, `2027-01-08`, `2027-01-08..2027-01-12`. More kinds apply together, `mon week 2` is the Monday of the second week. `except` removes days: `mon except week 4`.
+
+Rules are chosen as sentences:
+
+| Sentence | Choice in the menu and answers |
+|---|---|
+| Adam cannot work on Monday and Wednesday | 1, `Adam`, Enter, `mon wed` |
+| Cyril works only at night | 2, `Cyril`, `night`, Enter |
+| Filip works only on workdays | 3, `Filip`, Enter, `workdays` |
+| Eva has at most three shifts a week | 4, `Eva`, `3`, `week`, Enter, Enter |
+| David has at least two shifts a week | 5, `David`, `2`, `week`, Enter, Enter |
+| Gabriela works at most three days in a row | 6, `Gabriela`, `3`, Enter |
+| Nobody works a day shift after a night shift | 7, Enter, `night`, `day` |
+| Eva and Filip work together only at weekends | 8, `Eva, Filip`, Enter, `workdays` |
+| David works only with Adam or Gabriela | 9, `David`, `Adam, Gabriela`, Enter, Enter |
+| Ivan prefers nights | 10, `Ivan`, `night`, Enter |
+
+After each change the application prints how it was understood. A change that makes no sense
+(an unknown doctor, a minimum above the maximum of the same rule) is refused as a whole.
+Rules that contradict each other are accepted, because a situation without any roster is also a valid question. The reason is printed at once.
+A doctor or a shift that some rule names cannot be removed before that rule. Renaming a doctor changes the rules as well.
+
+**Change during a search:** the search goes on with the old rules while the menu is open. Then the application offers a restart.
+After a refusal the old search continues and the new rules are used by the next `start` or `restart`.
+
+Changes are kept only in the memory until `save`. `quit` ends at once and does not ask about them,
+but every started search has its whole configuration in the journal.
+
+### Harmful plans
+
+The application warns when the rules allow a situation that would harm the doctors or the patients:
+
+- two shifts without a break between them, for example a night and the following day (24 hours of work),
+- more than 6 days of work in a row,
+- a shift without any doctor.
+
+The warning is printed after each change. `start` and `restart` print it again and need an agreement, which is valid until something else than the search settings changes.
+The rules of each doctor are tried separately, so the warning does not mean that every roster contains the situation.
+
 ## Structure
 
 | Path | Content |
 |---|---|
 | `src/config.py` | data model, JSON loading and validation |
 | `src/describe.py` | readable description of a configuration |
+| `src/wizard.py` | questions that create and change a configuration |
+| `src/ethics.py` | warnings about harmful plans |
 | `src/solver.py` | backtracking search and its division into tasks |
 | `src/parallel.py` | worker processes, synchronization, search modes |
 | `src/journal.py` | recording of searches, reading them back, lock of the folder |
@@ -103,7 +158,8 @@ All conditions apply together. Without a selection the item applies every day.
 
 ### Staffing (`demand`)
 
-`doctors` is the exact number of doctors on a shift, `qualified` the minimum number of doctors with a qualification.
+`doctors` is the number of doctors on a shift: an exact number, or a range `{"min": 2, "max": 3}`. Without `max` it means at least `min`.
+At most 200 000 different teams can be possible for one shift, a wider range is refused. `qualified` is the minimum number of doctors with a qualification.
 Optional `shifts` and `days` say where the item applies. When several items match one shift, the last one applies.
 
 ```json
@@ -230,17 +286,18 @@ With 16 workers and a planning period of four weeks the journal grows by about 7
 - When a complete search has at most 100 000 possible assignments, the number of rosters is compared with brute force.
 - The tests compare the solver with brute force on 300 random problems.
 - The tests check that VT2 has the same number of rosters with 3 and 8 processes as in a single search.
+- The tests enter the situations VO1, VT2, VU3 and O4V through the wizard and compare the result with the bundled files.
 - The tests cut a journal after every line and continue the search from it, twice in a row. The number of rosters is always exact and none is repeated.
 - The tests kill the running application twice in the middle of VT2 and then finish it with the exact number of rosters.
-- Before the search the application looks for simple reasons why no roster exists: a week or the whole period with too few doctors or holders of a qualification, or a day or a pair of neighbouring days that cannot be staffed. Such a reason is printed instead of searching.
+- Before the search the application looks for simple reasons why no roster exists: a minimum of a doctor above their other limits, a week or the whole period with too few doctors or holders of a qualification, or a day or a pair of neighbouring days that cannot be staffed. Such a reason is printed instead of searching.
 - Less loaded doctors are tried first, so that nobody uses up their limit early.
 
 Known limitation: several very tight limits at once (for example 10 doctors with maximums that exactly cover four weeks,
 no night followed by a day and at most three days in a row) can keep the search busy for a long time before the first roster. More processes do not help in such a case.
 
 Every process prepares its own list of teams. With 30 doctors and four of them on each shift for four weeks,
-16 processes need 2.6 GB of memory and more than 10 seconds before the first roster.
-The command `restart` waits for the preparation of the tasks to finish, here about 6 seconds. `quit` ends within about a second.
+16 processes need 0.7 GB of memory and about 5 seconds before the first roster. The check after each change takes about 3 seconds in such a hospital.
+The command `restart` waits for the preparation of the tasks to finish, here about 3 seconds. `quit` ends within about a second.
 
 | Example | Result |
 |---|---|
@@ -254,6 +311,7 @@ The command `restart` waits for the preparation of the tasks to finish, here abo
 
 | Version | Changes |
 |---|---|
+| 0.6.0 | entering and changing a situation step by step, change of the rules during a search, warnings about harmful plans, range of the number of doctors |
 | 0.5.0 | recording of searches, continuing after an interruption, activity log, protection against a second instance |
 | 0.4.0 | control during the search: status, watch, pause, resume, restart, stop, quit |
 | 0.3.0 | parallel search in several processes, all three modes |
