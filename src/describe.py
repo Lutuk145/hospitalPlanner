@@ -79,21 +79,34 @@ def describe_run(run):
     return f"{modes[run.mode]}; processes: {run.processes}; rosters stored at most: {run.stored}"
 
 
+def describe_items(config, section):
+    """Return one line for each item of a list in the configuration.
+
+    :param section: "shifts", "doctors", "demand" or "rules"
+    """
+    if section == "shifts":
+        return [f"{shift.name}: from {shift.start:%H:%M}, {shift.hours} h" for shift in config.shifts]
+    if section == "doctors":
+        return [f"{doctor.name}: {', '.join(doctor.qualifications) or 'no qualification'}" for doctor in config.doctors]
+    if section == "demand":
+        return [describe_demand(config, item) for item in config.demand]
+    return [describe_rule(config, item) for item in config.rules]
+
+
+def number_lines(lines):
+    """Join lines to a text and number them from 1."""
+    return "\n".join(f"  {number}. {line}" for number, line in enumerate(lines, 1))
+
+
 def describe_config(config):
     """Return a multi-line summary of the whole configuration including warnings."""
     lines = [
         f"Configuration: {config.name}",
         f"Period: {format_date(config, 0)} to {format_date(config, config.days - 1)}, days: {config.days}",
-        "",
-        "Shifts:",
     ]
-    lines += [f"  {shift.name}: from {shift.start:%H:%M}, {shift.hours} h" for shift in config.shifts]
-    lines += ["", "Doctors:"]
-    lines += [f"  {doctor.name}: {', '.join(doctor.qualifications) or 'no qualification'}" for doctor in config.doctors]
-    lines += ["", "Staffing (a later item overrides an earlier one):"]
-    lines += [f"  {number}. {describe_demand(config, item)}" for number, item in enumerate(config.demand, 1)]
-    lines += ["", "Rules:"]
-    lines += [f"  {number}. {describe_rule(config, item)}" for number, item in enumerate(config.rules, 1)]
+    for section, title in (("shifts", "Shifts:"), ("doctors", "Doctors:"),
+                           ("demand", "Staffing (a later item overrides an earlier one):"), ("rules", "Rules:")):
+        lines += ["", title, number_lines(describe_items(config, section)) or "  none"]
     lines += ["", f"Search: {describe_run(config.run)}"]
     lines += [f"WARNING: {warning}" for warning in config.warnings]
     return "\n".join(lines)

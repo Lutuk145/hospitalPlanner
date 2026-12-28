@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from math import comb
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 """Application version, raised with every finished stage. A search continues only in the version that started it."""
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -264,7 +264,7 @@ def _date(value, key):
         raise ConfigError([f"'{key}' must be a date in the form YYYY-MM-DD."]) from None
 
 
-def _select_days(selector, start, length):
+def select_days(selector, start, length):
     """Convert a day selector to day indexes.
 
     Conditions combine with AND. Days matching the nested "except" selector are removed.
@@ -290,7 +290,7 @@ def _select_days(selector, start, length):
         if not isinstance(selector["dates"], list) or not selector["dates"]:
             raise ConfigError(["'dates' must be a non-empty list in brackets [ ]."])
         dates = [_date(value, "dates") for value in selector["dates"]]
-    excluded = _select_days(selector["except"], start, length) if "except" in selector else frozenset()
+    excluded = select_days(selector["except"], start, length) if "except" in selector else frozenset()
     selected = set()
     for day in range(length):
         current = start + timedelta(days=day)
@@ -372,7 +372,7 @@ def _parse_demand(data, start, length, shifts, doctors):
         if not any(name in doctor.qualifications for doctor in doctors):
             raise ConfigError([f"no doctor has the qualification '{name}'."])
         _integer(qualified, name, 1, high)
-    days = _select_days(data.get("days"), start, length)
+    days = select_days(data.get("days"), start, length)
     return Demand(_choices(data, "shifts", shifts), days, low, high, qualified)
 
 
@@ -396,7 +396,7 @@ def _parse_rule(data, start, length, shifts, doctors):
         type=kind,
         doctors=_choices(data, "doctors", doctors),
         shifts=_choices(data, "shifts", shifts),
-        days=_select_days(data.get("days"), start, length),
+        days=select_days(data.get("days"), start, length),
         period=data.get("period", "whole"),
         min=_integer(data, "min", 0),
         max=_integer(data, "max", 0),
