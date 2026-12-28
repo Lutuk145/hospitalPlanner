@@ -130,6 +130,15 @@ class ConsoleTest(unittest.TestCase):
                 self.assertFalse(any(process.is_alive() for process in computation.processes))
         self.assertIn("Unknown command: nonsense", self.output.getvalue())
 
+    def test_quit_in_the_wizard(self):
+        """Quit works also as an answer to a question."""
+        self.start()
+        processes = self.console.computation.processes
+        for answers in (["edit", "1", "quit"], ["edit", "14", "New", "", "", "", "quit"]):
+            with patch("builtins.input", side_effect=answers):
+                self.console.loop()
+            self.assertFalse(any(process.is_alive() for process in processes))
+
     def test_impossible_situation(self):
         """The reason is announced and no process is started."""
         self.console.config = load(ROOT / "config" / "R5X.json")

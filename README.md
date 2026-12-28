@@ -66,7 +66,7 @@ the number of its current task, the number of finished tasks, found rosters and 
 
 `new` asks for the name, the first day, the number of days, the doctors and the number of doctors on each shift.
 A day shift (07:00) and a night shift (19:00) of 12 hours and the rule of at most one shift a day are prepared.
-Then the menu of `edit` opens. Enter accepts the value in brackets. Where there is none, Enter cancels the question.
+Then the menu of `edit` opens. Enter accepts the value in brackets. Where there is none, Enter cancels the question. `quit` ends the application at any question.
 
 - **Choosing** doctors, shifts and items: numbers or names separated by commas.
 - **Doctors:** names separated by commas, or only their number. The number 10 creates `Doctor 1` to `Doctor 10`.

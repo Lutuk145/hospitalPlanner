@@ -39,6 +39,17 @@ class Cancelled(Exception):
     """Enter was pressed at a question that has no default answer."""
 
 
+def read_answer():
+    """Read one line without surrounding spaces.
+
+    :raises EOFError: for the answer quit, which ends the application like the end of the input does
+    """
+    answer = input("> ").strip()
+    if answer.lower() == "quit":
+        raise EOFError
+    return answer
+
+
 def ask(question, convert=str, default=None):
     """Ask until the answer is valid.
 
@@ -50,7 +61,7 @@ def ask(question, convert=str, default=None):
     """
     while True:
         print(question if default is None else f"{question} [Enter = {default}]")
-        answer = input("> ").strip()
+        answer = read_answer()
         if not answer and default is None:
             raise Cancelled
         try:
@@ -62,7 +73,7 @@ def ask(question, convert=str, default=None):
 def agree(question):
     """Ask a question and return True only for the answer y or yes."""
     print(f"{question} (y/n)")
-    return input("> ").strip().lower() in ("y", "yes")
+    return read_answer().lower() in ("y", "yes")
 
 
 def to_number(low, high, text):
