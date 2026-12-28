@@ -3,6 +3,7 @@
 import contextlib
 import io
 import sys
+import tempfile
 import time
 import unittest
 from dataclasses import replace
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(ROOT / "src"))
 
-from config import load
+from config import load, parse
 from console import Console
 from parallel import FINISHED, PAUSED
 
@@ -28,9 +29,12 @@ class ConsoleTest(unittest.TestCase):
         redirect = contextlib.redirect_stdout(self.output)
         redirect.__enter__()
         self.addCleanup(redirect.__exit__, None, None, None)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
         config = load(ROOT / "config" / "O4V.json")
-        self.console = Console(replace(config, run=replace(config.run, mode="all", processes=4)))
-        self.addCleanup(self.console.cancel)
+        config.raw["run"] = {"mode": "all", "processes": 4}
+        self.console = Console(parse(config.raw), Path(folder.name))
+        self.addCleanup(lambda: self.console.cancel("quit"))
 
     def wait(self, condition):
         """Wait until a condition is met, at most 10 seconds."""
@@ -130,6 +134,48 @@ class ConsoleTest(unittest.TestCase):
         self.console.computation.join()
         self.assertEqual(self.console.computation.processes, [])
         self.assertIn("fri 2027-01-08: the shifts cannot be staffed", self.output.getvalue())
+
+    def test_quit_and_continue(self):
+        """A new window offers the interrupted search, continues it on request and never starts it by itself."""
+        self.start()
+        self.console.pause()
+        self.wait(lambda: all(state == PAUSED for state in self.console.computation.shared.state))
+        time.sleep(0.2)
+        count = self.console.computation.count()
+        self.console.cancel("quit")
+        self.console = Console(load(ROOT / "config" / "VO1.json"), self.console.folder)
+        with patch("builtins.input", side_effect=["log", "log 1", "results 1", "log 7", "log x", "start 1", "quit"]):
+            self.console.loop()
+        self.assertIsNone(self.console.computation)
+        output = self.output.getvalue()
+        for text in ("Search 1 (", f"found rosters: {count:,}.", "worker 4", "There is no search 7",
+                     "Unknown command: log x", "Unknown command: start 1", "INTERRUPTED"):
+            self.assertIn(text, output)
+        self.console.continue_search()
+        self.assertEqual(self.console.computation.config.name, load(ROOT / "config" / "O4V.json").name)
+        self.wait(lambda: self.console.computation.count() > count)
+
+    def test_what_can_continue(self):
+        """Stop and restart close a search, quit does not. A search of another version is refused."""
+        self.start()
+        self.console.stop()
+        self.console.computation.join()
+        self.start()
+        self.console.restart()
+        self.wait(lambda: self.console.computation.count())
+        self.console.continue_search()
+        self.assertIn("already in progress", self.output.getvalue())
+        self.console.cancel("quit")
+        self.console.continue_search(1)
+        self.console.continue_search(2)
+        self.assertIn("Search 1 cannot continue: stopped by the user", self.output.getvalue())
+        self.assertIn("Search 2 cannot continue: thrown away", self.output.getvalue())
+        self.assertEqual(self.console.unfinished(), 3)
+        with patch("console.VERSION", "other"):
+            self.assertIsNone(self.console.unfinished())
+            self.console.continue_search(3)
+        self.assertIn("Search 3 cannot continue, it was started in version", self.output.getvalue())
+        self.assertFalse(self.console.in_progress())
 
     def test_unexpected_error(self):
         """An error in the thread of the search is announced and the console stays usable."""

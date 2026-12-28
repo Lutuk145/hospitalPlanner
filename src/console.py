@@ -3,7 +3,9 @@
 import os
 import threading
 
+from config import VERSION, ConfigError
 from describe import describe_roster, describe_table
+from journal import History, Journal, journals, new_path, read_ends
 from parallel import FINISHED, Computation
 from verify import assignment_count, brute_force, violations
 
@@ -28,20 +30,30 @@ ENDINGS = {
     "limit": "stopped at the limit, more rosters may exist",
     "timeout": "stopped by the timeout, more rosters may exist",
     "interrupted": "stopped by the user, more rosters may exist",
-    "failed": "INCOMPLETE, a worker process ended unexpectedly",
+    "failed": "INCOMPLETE, use continue to finish it",
+    "unfinished": "INTERRUPTED, use continue to finish it",
+    "restarted": "thrown away by the command restart",
 }
-"""Explanations of Computation.ending."""
+"""Explanations of Computation.ending and History.ending."""
+
+NUMBERED = ("continue", "results", "log")
+"""Commands that accept the number of a recorded search."""
 
 
 class Console:
-    """Reads commands in the main thread. The search runs in the thread of the current Computation."""
+    """Reads commands in the main thread. The search runs in the thread of the current Computation.
 
-    def __init__(self, config):
+    computation is the last search started in this window, None before the first one.
+    """
+
+    def __init__(self, config, folder):
         """Prepare the commands. No search is started.
 
         :param config: validated Config
+        :param folder: Path of the journals
         """
         self.config = config
+        self.folder = folder
         self.computation = None
         self.commands = {
             "start": (self.start, "start the search"),
@@ -51,7 +63,10 @@ class Console:
             "resume": (self.resume, "continue the suspended search"),
             "restart": (self.restart, "throw the search away and start again from the beginning"),
             "stop": (self.stop, "end the search and keep the rosters found so far"),
-            "results": (self.results, f"show the first {SHOWN_ROSTERS} rosters and their check"),
+            "results": (self.results, f"show the first {SHOWN_ROSTERS} rosters and their check, "
+                                      "results 3 shows those of search 3"),
+            "continue": (self.continue_search, "go on with the last interrupted search, continue 3 with search 3"),
+            "log": (self.log, "list all recorded searches, log 3 shows the processes and events of search 3"),
             "help": (self.help, "show this list"),
             "quit": (None, "end the application and all its processes at once (also Ctrl+C)"),
         }
@@ -60,27 +75,32 @@ class Console:
         """Read and run commands until quit, Ctrl+C or the end of the input. Then end the search at once."""
         self.help()
         try:
-            while (command := input("> ").strip().lower()) != "quit":
-                if command in self.commands:
+            self.offer()
+            while (line := input("> ").strip().lower()) != "quit":
+                command, _, number = line.partition(" ")
+                if command in self.commands and not number:
                     self.commands[command][0]()
-                elif command:
-                    print(f"Unknown command: {command}. Type help for the list of commands.")
+                elif command in NUMBERED and number.isdecimal():
+                    self.commands[command][0](int(number))
+                elif line:
+                    print(f"Unknown command: {line}. Type help for the list of commands.")
         except (KeyboardInterrupt, EOFError):
             print()
         finally:
-            self.cancel(QUIT_WAIT)
+            self.cancel("quit", QUIT_WAIT)
 
     def in_progress(self):
         """Return whether a search is running, being prepared or suspended."""
         return self.computation is not None and not self.computation.ended
 
-    def cancel(self, wait=None):
+    def cancel(self, reason, wait=None):
         """Terminate the current search, if there is one.
 
+        :param reason: "quit" or "restarted", see Computation.cancel
         :param wait: longest time in seconds to wait for the end of its processes, None for no limit
         """
         if self.in_progress():
-            self.computation.cancel()
+            self.computation.cancel(reason)
             self.computation.join(wait)
 
     def help(self):
@@ -93,13 +113,79 @@ class Console:
         if self.in_progress():
             print("A search is already in progress. Use resume to continue a suspended one, restart to begin again.")
             return
-        self.computation = Computation(self.config, self.announce)
-        self.computation.start()
+        self.launch(self.config, Journal(new_path(self.folder)))
         print("The search has started. Use status or watch to see the progress.")
+
+    def launch(self, config, journal, history=None):
+        """Start a Computation and warn when it is not being recorded. The parameters are described there."""
+        self.computation = Computation(config, self.announce, journal, history)
+        self.computation.start()
+        self.warn()
+
+    def warn(self):
+        """Print a warning when the journal of the current search cannot be written."""
+        if self.computation.journal.error:
+            print(f"Warning: the search is not being recorded ({self.computation.journal.error}). "
+                  "It cannot continue after a crash.")
+
+    def unfinished(self):
+        """Return the number of the last search that can continue, None when there is none."""
+        for number, path in reversed(journals(self.folder).items()):
+            first, last = read_ends(path)
+            if first and first["version"] == VERSION and last["event"] != "end":
+                return number
+        return None
+
+    def offer(self):
+        """Tell the user about an interrupted search. It is not continued without the command."""
+        number = self.unfinished()
+        if number and (history := self.read(number)):
+            print(f"\nSearch {number} ({history.config.name}) was interrupted, "
+                  f"the last record is from {history.events[-1]['time'][:19].replace('T', ' ')}.\n"
+                  f"Finished tasks: {history.finished():,} of {history.total:,}, found rosters: {history.count():,}.\n"
+                  "Use continue to go on with it.\n")
+
+    def read(self, number):
+        """Read a recorded search.
+
+        :return: History, None after printing why it cannot be read
+        """
+        path = journals(self.folder).get(number)
+        if path is None:
+            print(f"There is no search {number}. Use log for the list.")
+            return None
+        try:
+            return History(path)
+        except (OSError, ValueError, KeyError, TypeError, ConfigError) as error:
+            print(f"The file {path} is damaged and cannot be read: {error}")
+            return None
+
+    def continue_search(self, number=None):
+        """Continue an interrupted search with its own configuration, from the saved positions of its workers.
+
+        :param number: number of the search, None for the last interrupted one
+        """
+        if self.in_progress():
+            print("A search is already in progress.")
+            return
+        number = number or self.unfinished()
+        if number is None:
+            print("There is no interrupted search.")
+            return
+        history = self.read(number)
+        if history is None:
+            return
+        if history.reason:
+            print(f"Search {number} cannot continue: {ENDINGS[history.reason]}.")
+        elif history.version != VERSION:
+            print(f"Search {number} cannot continue, it was started in version {history.version}.")
+        else:
+            self.launch(history.config, Journal(history.path, history.size), history)
+            print(f"Search {number} ({history.config.name}) continues with {history.count():,} rosters found so far.")
 
     def restart(self):
         """Terminate the current search and start a new one from the beginning."""
-        self.cancel()
+        self.cancel("restarted")
         self.start()
 
     def pause(self):
@@ -129,11 +215,16 @@ class Console:
 
     def announce(self, computation):
         """Print how a search ended. Called from the thread of the search, so the prompt is printed again."""
-        print(f"\n{self.summary(computation)}\nUse results to see the rosters.\n> ", end="", flush=True)
+        print(f"\n{self.summary(computation)}\nUse results to see the rosters.")
+        self.warn()
+        print("> ", end="", flush=True)
 
     @staticmethod
     def summary(computation):
-        """Return the state of a search, its time and the number of rosters as text."""
+        """Return the state of a search, its time and the number of rosters as text.
+
+        :param computation: Computation or History
+        """
         run = computation.config.run
         if computation.ended:
             state = f"ended, {ENDINGS[computation.ending()]}"
@@ -145,7 +236,7 @@ class Console:
             state = "running" if computation.processes else "preparing the tasks"
         limit = f" of at most {run.timeout} s" if run.mode == "timeout" else ""
         lines = [f"Search: {state}", f"Time without pauses: {computation.elapsed:.1f} s{limit}",
-                 f"Finished tasks: {sum(computation.shared.finished):,} of {len(computation.tasks):,}",
+                 f"Finished tasks: {computation.finished():,} of {computation.total:,}",
                  f"Found rosters: {computation.count():,}, stored: {len(computation.rosters):,}"]
         lines += [f"  - {reason}" for reason in computation.obstacles]
         if computation.error:
@@ -165,6 +256,7 @@ class Console:
                          str(shared.current[index] or "-"), f"{shared.finished[index]:,}",
                          f"{shared.found[index]:,}", f"{shared.steps[index]:,}"])
         print(f"{self.summary(self.computation)}\n{describe_table(rows)}")
+        self.warn()
 
     def watch(self):
         """Refresh the status until Enter is pressed. The refreshing ends by itself when the search ends."""
@@ -189,14 +281,56 @@ class Console:
             if not self.in_progress() or left.wait(REFRESH):
                 return
 
-    def results(self):
+    def log(self, number=None):
+        """Print the list of recorded searches, or the activity of all processes and threads of one search.
+
+        The table has one row for each process or thread and each start of the application.
+        Active time leaves out the pauses.
+
+        :param number: number of the search, None for the list
+        """
+        if number is None:
+            rows = [["search", "started", "last record", "hospital", "mode", "state"]]
+            for number, path in journals(self.folder).items():
+                first, last = read_ends(path)
+                if first is None:
+                    rows.append([str(number), "", "", "", "", "damaged file"])
+                    continue
+                state = ENDINGS[last["reason"]] if last["event"] == "end" else ENDINGS["unfinished"]
+                if self.in_progress() and self.computation.journal.path == path:
+                    state = "in progress"
+                rows.append([str(number), first["time"][:19].replace("T", " "), last["time"][:19].replace("T", " "),
+                             first["config"]["name"], first["config"].get("run", {}).get("mode", "all"), state])
+            print(describe_table(rows) if len(rows) > 1 else "No search has been recorded.")
+        elif history := self.read(number):
+            rows = [["process or thread", "PID", "first record", "last record", "last event", "active time",
+                     "finished tasks", "found rosters", "tried teams"]]
+            for (pid, who), activity in history.activity.items():
+                row = [who, str(pid), f"{activity.first:%d.%m. %H:%M:%S}", f"{activity.last:%d.%m. %H:%M:%S}",
+                       activity.event]
+                if activity.tried is not None:
+                    active = activity.last - activity.first - activity.idle
+                    row += [f"{active.total_seconds():.1f} s", f"{activity.tasks:,}", f"{activity.rosters:,}",
+                            f"{activity.tried:,}"]
+                rows.append(row + [""] * (len(rows[0]) - len(row)))
+            print(f"{self.summary(history)}\n\n{describe_table(rows)}\n\nLast events:")
+            for record in history.events:
+                details = ", ".join(f"{key} {value}" for key, value in record.items()
+                                    if key in ("task", "found", "reason", "error", "count"))
+                print(f"  {record['time'].replace('T', ' ')}  {record['who']:<10}  {record['event']}  {details}")
+            print(f"\nAll events are in {history.path}")
+
+    def results(self, number=None):
         """Print the first stored rosters, the check of all stored ones and the state of the search.
 
         A complete search of a small problem is also compared with brute force.
+
+        :param number: number of a recorded search, None for the search started in this window
         """
-        computation = self.computation
+        computation = self.computation if number is None else self.read(number)
         if computation is None:
-            print("No search has been started.")
+            if number is None:
+                print("No search has been started in this window. Use log for the list of recorded searches.")
             return
         config, rosters = computation.config, list(computation.rosters)
         for number, roster in enumerate(rosters[:SHOWN_ROSTERS], 1):

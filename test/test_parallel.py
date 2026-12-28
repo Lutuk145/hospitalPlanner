@@ -66,7 +66,7 @@ class ModesTest(unittest.TestCase):
                 computation = compute("VT2", mode="all", processes=processes)
                 self.assertEqual(computation.count(), 4_066_278)
                 self.assertEqual(computation.ending(), "complete")
-                self.assertEqual(sum(computation.shared.finished), len(computation.tasks))
+                self.assertEqual(computation.finished(), computation.total)
                 self.assertEqual(len(unique(computation.rosters)), 1000)
 
     def test_limit(self):

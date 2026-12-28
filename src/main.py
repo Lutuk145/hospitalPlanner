@@ -3,12 +3,10 @@
 import sys
 from pathlib import Path
 
-from config import ConfigError, load
+from config import VERSION, ConfigError, load
 from console import Console
 from describe import describe_config
-
-VERSION = "0.4.0"
-"""Application version, raised with every finished stage."""
+from journal import LOGS, lock_folder
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config" / "VO1.json"
 """Configuration used when no path is given on the command line."""
@@ -17,11 +15,20 @@ DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config" / "VO1.json"
 def main():
     """Load the configuration named by the first argument, print it and read commands.
 
-    :return: process exit code, 0 on success, 1 for an invalid configuration
+    The lock is held by the open file in the variable lock until the application ends.
+
+    :return: process exit code, 0 on success, 1 for an invalid configuration or a second instance
     """
     sys.stdout.reconfigure(encoding="utf-8")
     path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_CONFIG
     print(f"Hospital shift planner {VERSION}\n")
+    try:
+        lock = lock_folder(LOGS)
+        if lock is None:
+            print("The application is already running from this folder. Use the window that is already open.")
+            return 1
+    except OSError as error:
+        print(f"Warning: searches cannot be recorded, the folder {LOGS} is not writable ({error.strerror}).\n")
     try:
         config = load(path)
     except ConfigError as error:
@@ -30,7 +37,7 @@ def main():
             print(f"  - {message}")
         return 1
     print(describe_config(config))
-    Console(config).loop()
+    Console(config, LOGS).loop()
     return 0
 
 
