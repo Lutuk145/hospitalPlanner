@@ -10,6 +10,9 @@ from describe import format_date
 HEARTBEAT = 100
 """Number of placed teams between two heartbeats of the search."""
 
+OBSTACLE_CHECKS = 200
+"""Number of heartbeats after which the staffing of single days and pairs of days is not examined any more."""
+
 UNWANTED_LOAD = 2
 """Extra load of a doctor in a slot against their preference, in shifts. Affects only the order of teams."""
 
@@ -20,7 +23,7 @@ class Solver:
     A slot is one staffed shift on one day. Each slot gets a team, which is a tuple of doctors.
     Rules that concern a single slot are applied once, when the teams are prepared.
     Rules that connect several slots are checked during the search.
-    placed is the number of teams tried so far.
+    placed is the number of teams tried so far. checks is the rest of OBSTACLE_CHECKS.
     """
 
     def __init__(self, config):
@@ -36,6 +39,7 @@ class Solver:
         self.doctors = [{doctor for team in teams for doctor in team} for teams in self.teams]
         self.unwanted = [self._unwanted_doctors(day, shift) for day, shift in self.slots]
         self.roster = [()] * len(self.slots)
+        self.checks = 0
         self.worked = Counter()
         self.placed = 0
         self.counts = []
@@ -194,6 +198,7 @@ class Solver:
         """Yield the teams whose members can all work in the slot, the least loaded team first.
 
         The load of a doctor is the number of their shifts so far, with shifts of the same type counted twice.
+        Of equally loaded teams the smaller one is first, because every extra doctor uses up a part of their limits.
         Without this order the doctors at the front would use up their limits early
         and the search would get stuck near the end of the period.
         The last slot is not sorted, the order cannot matter there and most of the time is spent in it.
@@ -204,7 +209,7 @@ class Solver:
             shift = self.slots[slot][1]
             load = {doctor: self.worked[doctor] + self.worked[doctor, shift]
                     + (UNWANTED_LOAD if doctor in self.unwanted[slot] else 0) for doctor in available}
-            teams.sort(key=lambda team: sum(load[doctor] for doctor in team))
+            teams.sort(key=lambda team: (sum(load[doctor] for doctor in team), len(team)))
         yield from teams
 
     def _place(self, slot, team, change):
@@ -315,10 +320,12 @@ class Solver:
         Reports minimums that cannot be reached, minimums that contradict the maximums of the same doctor
         and a week or period with too few doctors for its shifts.
         Then days that cannot be staffed even on their own and, when there are none, pairs of neighbouring days.
+        An empty list does not prove that a roster exists, see also OBSTACLE_CHECKS.
 
         :return: list of messages, empty when no such reason was found
         """
         found = (self.unreachable or self._contradictions()) + self._shortage()
+        self.checks = OBSTACLE_CHECKS
         for width in (1, 2):
             for day in range(self.config.days - width + 1):
                 window = [slot for slot, (slot_day, _) in enumerate(self.slots) if day <= slot_day < day + width]
@@ -402,8 +409,17 @@ class Solver:
         return capacity
 
     def _can_fill(self, first, last):
-        """Check whether an isolated range of slots has at least one solution. Leaves the roster empty."""
-        found = any(self.search(first, last, minimums=False))
+        """Check whether an isolated range of slots has at least one solution. Leaves the roster empty.
+
+        Every heartbeat uses up one of self.checks. When none is left, the answer is True, because nothing
+        was disproved.
+        """
+        found = False
+        for is_roster in self.search(first, last, minimums=False):
+            self.checks -= not is_roster
+            if is_roster or self.checks <= 0:
+                found = True
+                break
         for slot in range(first, last):
             self._place(slot, (), -1)
         return found

@@ -2,6 +2,7 @@
 
 import random
 import sys
+import time
 import unittest
 from dataclasses import replace
 from itertools import islice
@@ -182,6 +183,24 @@ class RuleMeaningTest(unittest.TestCase):
         self.assertEqual(solver.obstacles(), [])
         self.assertTrue(any(islice(solver.search(), 5)))
         self.assertEqual(violations(config, solver.as_dict()), [])
+
+    def test_range_does_not_waste_doctors(self):
+        """At least two doctors are as easy as exactly two, although the weekly maximums leave almost nothing."""
+        doctors = [{"name": f"D{number}"} for number in range(10)]
+        rules = [{"type": "count", "period": "day", "max": 1}, {"type": "count", "period": "week", "max": 3}]
+        raw = problem(rules, days=28, demand=[{"doctors": {"min": 2}}]).raw
+        solver = Solver(parse({**raw, "doctors": doctors}))
+        self.assertTrue(any(islice(solver.search(), 5)))
+
+    def test_obstacles_are_not_searched_forever(self):
+        """Two days need 16 different doctors out of 15. Trying all their teams would take too long."""
+        doctors = [{"name": f"D{number}"} for number in range(15)]
+        rules = [{"type": "count", "period": "day", "max": 1}, {"type": "consecutive", "max": 1}]
+        solver = Solver(parse({**problem(rules, days=7, demand=[{"doctors": 4}]).raw, "doctors": doctors}))
+        started = time.monotonic()
+        self.assertEqual(solver.obstacles(), [])
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertFalse(any(solver.roster))
 
     def test_impossible_pair_of_days(self):
         """Two days that work alone but not together are reported."""

@@ -211,7 +211,7 @@ class Console:
         for text in found:
             print(f"WARNING: {text}")
         if found and not agree("Search anyway?"):
-            print("The search was not started. Use edit to change the rules.")
+            print("No new search was started. Use edit to change the rules.")
             return False
         self.accepted = content
         return True

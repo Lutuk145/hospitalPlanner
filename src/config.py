@@ -24,7 +24,7 @@ MAX_DAYS = 366
 MAX_PROCESSES = 61
 """Upper bound of worker processes. Windows cannot wait for more than 63 handles at once."""
 
-MAX_TEAMS = 200_000
+MAX_TEAMS = 100_000
 """Highest number of different teams for one shift. Every process keeps all of them in memory."""
 
 DAY_FIELDS = {"weekdays", "weeks", "dates", "from", "to", "except"}

@@ -159,7 +159,7 @@ All conditions apply together. Without a selection the item applies every day.
 ### Staffing (`demand`)
 
 `doctors` is the number of doctors on a shift: an exact number, or a range `{"min": 2, "max": 3}`. Without `max` it means at least `min`.
-At most 200 000 different teams can be possible for one shift, a wider range is refused. `qualified` is the minimum number of doctors with a qualification.
+At most 100 000 different teams can be possible for one shift, a wider range is refused. `qualified` is the minimum number of doctors with a qualification.
 Optional `shifts` and `days` say where the item applies. When several items match one shift, the last one applies.
 
 ```json
@@ -290,7 +290,8 @@ With 16 workers and a planning period of four weeks the journal grows by about 7
 - The tests cut a journal after every line and continue the search from it, twice in a row. The number of rosters is always exact and none is repeated.
 - The tests kill the running application twice in the middle of VT2 and then finish it with the exact number of rosters.
 - Before the search the application looks for simple reasons why no roster exists: a minimum of a doctor above their other limits, a week or the whole period with too few doctors or holders of a qualification, or a day or a pair of neighbouring days that cannot be staffed. Such a reason is printed instead of searching.
-- Less loaded doctors are tried first, so that nobody uses up their limit early.
+  The check tries at most 20 000 teams, so in a complicated case it may find no reason although no roster exists.
+- Less loaded doctors are tried first, so that nobody uses up their limit early. For a range of the number of doctors smaller teams are tried first for the same reason.
 
 Known limitation: several very tight limits at once (for example 10 doctors with maximums that exactly cover four weeks,
 no night followed by a day and at most three days in a row) can keep the search busy for a long time before the first roster. More processes do not help in such a case.
