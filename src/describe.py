@@ -1,6 +1,7 @@
 """Plain sentences describing a parsed configuration."""
 
 from config import WEEKDAYS
+from rating import totals
 
 PERIOD_TEXTS = {"day": "per day", "week": "per week", "whole": "in the whole period"}
 """Count rule period mapped to its wording."""
@@ -121,8 +122,8 @@ def describe_table(rows):
     return "\n".join("  " + " | ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows)
 
 
-def describe_roster(config, roster):
-    """Return a table with one row per day and one column per shift.
+def roster_rows(config, roster):
+    """Return the rows of a table with one row per day and one column per shift, the first row is the header.
 
     :param roster: dict of (day, shift name) to a team
     """
@@ -130,4 +131,20 @@ def describe_roster(config, roster):
     rows = [["date"] + names]
     for day in range(config.days):
         rows.append([format_date(config, day)] + [", ".join(roster.get((day, name), ())) or "-" for name in names])
+    return rows
+
+
+def describe_totals(config, roster):
+    """Return a table with the work of every doctor in a roster."""
+    names = [shift.name for shift in config.shifts]
+    rows = [["doctor"] + names + ["all shifts", "weekend shifts", "hours", "as wished"]]
+    for name, doctor in totals(config, roster).items():
+        rows.append([name] + [str(doctor.shifts[shift]) for shift in names]
+                    + [str(doctor.worked), str(doctor.weekend), str(doctor.hours),
+                       describe_share(doctor.fulfilled, doctor.worked) if doctor.has_wish else "-"])
     return describe_table(rows)
+
+
+def describe_share(fulfilled, wished):
+    """Return fulfilled wishes as text, for example "9/12 (75 %)". A dash means that there is nothing to count."""
+    return f"{fulfilled}/{wished} ({fulfilled / wished:.0%})".replace("%", " %") if wished else "-"

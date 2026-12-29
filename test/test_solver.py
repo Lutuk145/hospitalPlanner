@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from config import load, parse
+from rating import rate
 from solver import Solver
 from verify import assignment_count, brute_force, violations
 
@@ -213,6 +214,12 @@ class RuleMeaningTest(unittest.TestCase):
         config = problem([{"type": "preference", "doctors": ["David"], "shifts": ["night"]}])
         first = solve(config)[0]
         self.assertFalse(any("David" in team for (_, shift), team in first.items() if shift == "day"))
+
+    def test_wishes_in_the_first_roster(self):
+        """The first roster of O4V agrees with most of the wishes of Ivan and Jana."""
+        solver = Solver(load(ROOT / "config" / "O4V.json"))
+        next(is_roster for is_roster in solver.search() if is_roster)
+        self.assertGreater(rate(solver.config, solver.as_dict()).share, 0.7)
 
     def test_long_period(self):
         """A whole year has more slots than the recursion limit would allow."""

@@ -13,8 +13,12 @@ HEARTBEAT = 100
 OBSTACLE_CHECKS = 200
 """Number of heartbeats after which the staffing of single days and pairs of days is not examined any more."""
 
-UNWANTED_LOAD = 2
-"""Extra load of a doctor in a slot against their preference, in shifts. Affects only the order of teams."""
+UNWANTED_LOAD = 6
+"""Extra load of a doctor in a slot against their preference, in shifts. Affects only the order of teams.
+
+A higher number fulfils more wishes in the first rosters. From about 20 the work is divided so unevenly
+that the search gets stuck when the maximums are tight.
+"""
 
 
 class Solver:
