@@ -192,6 +192,8 @@ class History:
     counts maps a task number to the rosters found in it. positions maps it to the place where the search
     of the task was saved, None for a finished task. A roster is accepted only when a later record of the same worker
     saves the position behind it. The others would be found again after continuing.
+    rosters has the accepted ones in the order of their lines, which is the order in which the search stored them.
+    pending and accepted map the place of the line to a roster, pending separately for each worker.
 
     version is the version of the application that made the journal. size is the length of the complete lines in bytes.
     total is the number of tasks. reason tells how the search ended, None when it can continue.
@@ -216,13 +218,13 @@ class History:
         self.elapsed = 0
         self.counts = {}
         self.positions = {}
-        self.rosters = []
         self.obstacles = []
         self.reason = None
         self.error = None
         self.activity = {}
         self.events = deque(maxlen=SHOWN_EVENTS)
         self.pending = {}
+        self.accepted = {}
         with open(path, "rb") as file:
             for line in file:
                 record = read_record(line)
@@ -232,6 +234,7 @@ class History:
                 self._apply(record)
         if self.config is None:
             raise ValueError("the beginning of the file is missing")
+        self.rosters = [self.accepted[place] for place in sorted(self.accepted)]
 
     def _apply(self, record):
         """Change the state by one record. Records must come in the order in which they were written."""
@@ -245,17 +248,17 @@ class History:
             self.pending.clear()
             self.error = None
         elif event == "roster":
-            self.pending.setdefault(who, []).append(to_roster(record["roster"]))
+            self.pending.setdefault(who, {})[self.size] = to_roster(record["roster"])
         elif event in ("position", "done"):
             self.counts[record["task"]] = record["found"]
             self.positions[record["task"]] = record.get("position")
-            self.rosters += self.pending.pop(who, [])
+            self.accepted.update(self.pending.pop(who, {}))
         elif event == "failed":
             self.error = record["error"]
         elif event == "end":
             self.reason, self.found, self.obstacles = record["reason"], record["found"], record["obstacles"]
             for rosters in self.pending.values():
-                self.rosters += rosters
+                self.accepted.update(rosters)
         key = record["pid"], who
         if key in self.activity:
             self.activity[key].add(record)

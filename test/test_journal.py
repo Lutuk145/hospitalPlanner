@@ -55,6 +55,14 @@ class JournalTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
 
+    def test_order_of_rosters(self):
+        """A roster keeps its number when the search is read back from the journal."""
+        path = new_path(self.folder)
+        computation = Computation(example("VT2", mode="limit", limit=2000, processes=4), journal=Journal(path))
+        computation.run()
+        self.assertEqual(len(computation.rosters), 1000)
+        self.assertEqual(History(path).rosters, computation.rosters)
+
     def test_position(self):
         """A search cut at any heartbeat continues with the next roster, none is lost or repeated."""
         with patch("solver.HEARTBEAT", 1):
