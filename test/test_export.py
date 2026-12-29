@@ -6,12 +6,13 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from test_solver import problem
 
 from config import parse
 from describe import describe_totals
-from export import write_calendars, write_csv
+from export import list_separator, write_calendars, write_csv
 from rating import Rating, ranking, rate, totals
 
 NIGHTS = {"type": "preference", "doctors": ["Adam"], "shifts": ["night"]}
@@ -72,14 +73,26 @@ class FilesTest(unittest.TestCase):
         self.roster[2, "night"] += (self.names["Barbora"],)
 
     def test_table(self):
-        """The table has a header and one row per day, Czech letters are kept."""
+        """The table has a header and one row per day, Czech letters and names with separators are kept."""
         path = self.folder / "roster.csv"
-        write_csv(self.config, self.roster, path)
-        self.assertTrue(path.read_bytes().startswith(b"\xef\xbb\xbfdate;day;night\r\nfri 2027-01-08;"))
-        with open(path, encoding="utf-8-sig", newline="") as file:
-            rows = list(csv.reader(file, delimiter=";"))
-        self.assertEqual(rows[1], ["fri 2027-01-08", "a/b:c?", self.names["Adam"]])
-        self.assertEqual(len(rows), 4)
+        for separator in ";,":
+            with self.subTest(separator=separator), patch("export.list_separator", return_value=separator):
+                write_csv(self.config, self.roster, path)
+                header = separator.join(["date", "day", "night"]).encode()
+                self.assertTrue(path.read_bytes().startswith(b"\xef\xbb\xbf" + header + b"\r\n"))
+                with open(path, encoding="utf-8-sig", newline="") as file:
+                    rows = list(csv.reader(file, delimiter=separator))
+                self.assertEqual(rows[1], ["fri 2027-01-08", "a/b:c?", self.names["Adam"]])
+                self.assertEqual(len(rows), 4)
+        self.assertEqual(len(list_separator()), 1)
+
+    def test_formula(self):
+        """A name that Excel would calculate is written as text, an empty shift stays a dash."""
+        raw = weekend([]).raw
+        raw["doctors"][0]["name"] = "=1+1"
+        write_csv(parse(raw), {(0, "day"): ("=1+1",)}, self.folder / "roster.csv")
+        text = (self.folder / "roster.csv").read_text(encoding="utf-8-sig")
+        self.assertIn(f"fri 2027-01-08{list_separator()}'=1+1{list_separator()}-\n", text)
 
     def test_calendars(self):
         """Every doctor with a shift has a valid file with exactly their shifts. An older file is removed."""

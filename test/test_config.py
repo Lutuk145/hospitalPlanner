@@ -129,6 +129,7 @@ class InvalidConfigTest(unittest.TestCase):
             ({"start": "4.1.2027"}, "YYYY-MM-DD"),
             ({"doctors": []}, "empty"),
             ({"doctors": [{"name": "Eva"}, {"name": "Eva"}]}, "more than once"),
+            ({"doctors": [{"name": "Eva\r\nEND:VEVENT"}]}, "single line"),
             ({"shifts": [{"name": "day", "start": "25:00"}]}, "HH:MM"),
             ({"demand": []}, "empty"),
             ({"demand": [{"doctors": 1, "qualified": {"surgery": 2}}]}, "surgery"),

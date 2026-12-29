@@ -3,6 +3,7 @@
 import csv
 import re
 import uuid
+import winreg
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -18,17 +19,26 @@ LINE_PART = 35
 """Characters in one part of a longer line. A Czech letter takes two bytes."""
 
 
+def list_separator():
+    """Return the character that Excel expects between columns, a semicolon in Czech Windows, a comma in English."""
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\International") as key:
+        return winreg.QueryValueEx(key, "sList")[0]
+
+
 def write_csv(config, roster, path):
     """Write a roster as the table shown on the screen.
 
-    Semicolons and the mark at the beginning of the file make the Czech Excel open it correctly.
+    The separator from the settings of Windows and the mark of UTF-8 at the beginning make Excel open it correctly.
+
+    A name that looks like a formula gets an apostrophe, otherwise Excel would calculate it.
 
     :param path: Path of the file, its folder is created
     :raises OSError: when the file cannot be written, for example because it is open in Excel
     """
+    rows = [["'" + cell if re.match("[=+@-].", cell) else cell for cell in row] for row in roster_rows(config, roster)]
     path.parent.mkdir(exist_ok=True)
     with open(path, "w", encoding="utf-8-sig", newline="") as file:
-        csv.writer(file, delimiter=";").writerows(roster_rows(config, roster))
+        csv.writer(file, delimiter=list_separator()).writerows(rows)
 
 
 def write_calendars(config, roster, folder):
@@ -85,8 +95,11 @@ def calendar(config, roster, doctor):
 
 
 def escape(text):
-    """Mark the characters that have a special meaning in a calendar with a backslash."""
-    return re.sub(r"([\\;,])", r"\\\1", text).replace("\n", "\\n")
+    """Mark the characters that have a special meaning in a calendar with a backslash.
+
+    Line breaks cannot occur here, the configuration refuses them.
+    """
+    return re.sub(r"([\\;,])", r"\\\1", text)
 
 
 def fold(line):

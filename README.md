@@ -132,7 +132,7 @@ Weekend shifts are those that begin on Saturday or Sunday.
 
 | Export | Path | Format |
 |---|---|---|
-| `csv 5` | `export/search 3 roster 5.csv` | one row per day, one column per shift, separated by semicolons, UTF-8 with BOM, opens directly in the Czech Excel |
+| `csv 5` | `export/search 3 roster 5.csv` | one row per day, one column per shift, UTF-8 with BOM. The separator is taken from the settings of Windows (a semicolon in Czech ones), so Excel of the same computer opens the file directly |
 | `ics 5` | `export/search 3 roster 5/01 Adam.ics` | iCalendar (RFC 5545), one file for each doctor with a shift. An event has the name of the shift, its begin and end, and the colleagues on the shift |
 
 A file sent by e-mail or a message can be opened on a phone and added to its calendar. The times have no time zone, they are the local time of the hospital.

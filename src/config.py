@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from math import comb
@@ -221,11 +222,13 @@ def _text(data, key):
     :param key: field name, required in data
     :return: stripped str
     :raises KeyError: when the field is missing
-    :raises ConfigError: when the value is not a string or is blank
+    :raises ConfigError: when the value is not a string, is blank or contains a line break or another control character
     """
     value = data[key]
     if not isinstance(value, str) or not value.strip():
         raise ConfigError([f"'{key}' must be a non-empty text."])
+    if re.search(r"[\x00-\x1f\x7f]", value.strip()):
+        raise ConfigError([f"'{key}' must be a single line without control characters."])
     return value.strip()
 
 
