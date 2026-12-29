@@ -136,6 +136,7 @@ Weekend shifts are those that begin on Saturday or Sunday.
 | `ics 5` | `export/search 3 roster 5/01 Adam.ics` | iCalendar (RFC 5545), one file for each doctor with a shift. An event has the name of the shift, its begin and end, and the colleagues on the shift |
 
 A file sent by e-mail or a message can be opened on a phone and added to its calendar. The times have no time zone, they are the local time of the hospital.
+Importing a different roster does not remove the events of the previous one, they have to be deleted in the calendar first.
 An existing export is replaced only after an agreement.
 
 ## Structure

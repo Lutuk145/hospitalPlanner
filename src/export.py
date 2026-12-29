@@ -22,7 +22,7 @@ LINE_PART = 35
 def list_separator():
     """Return the character that Excel expects between columns, a semicolon in Czech Windows, a comma in English."""
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\International") as key:
-        return winreg.QueryValueEx(key, "sList")[0]
+        return winreg.QueryValueEx(key, "sList")[0][:1] or ";"
 
 
 def write_csv(config, roster, path):
