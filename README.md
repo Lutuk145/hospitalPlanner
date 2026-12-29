@@ -8,13 +8,14 @@ The hospital, the doctors and the rules are described in a configuration. The so
 | Author | Lutuk145 (full name and class: TO BE ADDED) |
 | Contact | lukas.knej@gmail.com |
 | School | SPŠE Ječná |
-| Version | 0.6.0 |
+| Version | 0.7.0 |
 | Type | School project |
 
 ## Status
 
-Version 0.6.0 loads a situation from JSON or asks for it step by step, prints how it was understood
+Version 0.7.0 loads a situation from JSON or asks for it step by step, prints how it was understood
 and searches for rosters in several processes. The rules can be changed at any time, also during a search.
+The found rosters are ordered by quality and can be saved for Excel and for the calendars of the doctors.
 The search is controlled by commands while it is running. Every search is recorded on the disk
 and an interrupted one can continue, also after a crash of the application or of Windows.
 
@@ -48,7 +49,10 @@ py -m unittest discover -s test
 | `resume` | continue exactly where the search was suspended |
 | `restart` | throw the search away and start again from the beginning |
 | `stop` | end the search and keep the rosters found so far |
-| `results`, `results 3` | the first ten rosters and their check, also during the search; with a number those of a recorded search |
+| `results`, `results 3` | list of the ten best rosters and the check of all stored ones, also during the search; with a number those of a recorded search |
+| `roster`, `roster 5` | the whole best roster, or roster 5, with the work of every doctor |
+| `csv`, `csv 5` | save the roster as a table for Excel |
+| `ics`, `ics 5` | save the roster as calendars for the phones of the doctors |
 | `continue`, `continue 3` | go on with the last interrupted search, or with the search of the given number |
 | `log`, `log 3` | list of all recorded searches, or the activity of every process and thread in one of them |
 | `help` | list of commands |
@@ -110,6 +114,30 @@ The application warns when the rules allow a situation that would harm the docto
 The warning is printed after each change. `start` and `restart` print it again and need an agreement, which is valid until something else than the search settings changes.
 The rules of each doctor are tried separately, so the warning does not mean that every roster contains the situation.
 
+## Rosters and exports
+
+Rosters have numbers in the order in which they were found. The number stays the same after the search ends and in later starts of the application.
+Only rosters stored after the last saved position are lost in an interruption, the numbers after them then move.
+
+`results` orders the stored rosters from the best one:
+
+1. The higher part of shifts that agree with the wishes. When Ivan prefers nights and 9 of his 12 shifts are nights, it is 9/12 (75 %). The shifts of all doctors with a wish are added up. A doctor with more wishes needs a shift that agrees with all of them.
+2. The smaller difference between the highest and the lowest number of shifts of a doctor.
+3. The lower number of the roster.
+
+Only the stored rosters are compared (`stored`, by default the first 1000), not all that exist.
+
+`roster`, `csv` and `ics` work with the search shown last by `results`, or started last. Without a number they take the best roster.
+Weekend shifts are those that begin on Saturday or Sunday.
+
+| Export | Path | Format |
+|---|---|---|
+| `csv 5` | `export/search 3 roster 5.csv` | one row per day, one column per shift, separated by semicolons, UTF-8 with BOM, opens directly in the Czech Excel |
+| `ics 5` | `export/search 3 roster 5/01 Adam.ics` | iCalendar (RFC 5545), one file for each doctor with a shift. An event has the name of the shift, its begin and end, and the colleagues on the shift |
+
+A file sent by e-mail or a message can be opened on a phone and added to its calendar. The times have no time zone, they are the local time of the hospital.
+An existing export is replaced only after an agreement.
+
 ## Structure
 
 | Path | Content |
@@ -117,6 +145,8 @@ The rules of each doctor are tried separately, so the warning does not mean that
 | `src/config.py` | data model, JSON loading and validation |
 | `src/describe.py` | readable description of a configuration |
 | `src/wizard.py` | questions that create and change a configuration |
+| `src/rating.py` | fulfilled wishes, work of every doctor, order of the rosters |
+| `src/export.py` | CSV and iCalendar files |
 | `src/ethics.py` | warnings about harmful plans |
 | `src/solver.py` | backtracking search and its division into tasks |
 | `src/parallel.py` | worker processes, synchronization, search modes |
@@ -128,6 +158,7 @@ The rules of each doctor are tried separately, so the warning does not mean that
 | `test/` | tests |
 | `bin/` | launcher |
 | `logs/` | journals of the searches, created on the first start |
+| `export/` | saved rosters, created by the first export |
 
 ## Configuration
 
@@ -312,6 +343,7 @@ The command `restart` waits for the preparation of the tasks to finish, here abo
 
 | Version | Changes |
 |---|---|
+| 0.7.0 | list of the best rosters, one roster in detail, fulfilled wishes, export to CSV and to calendars, stronger influence of wishes on the search |
 | 0.6.0 | entering and changing a situation step by step, change of the rules during a search, warnings about harmful plans, range of the number of doctors |
 | 0.5.0 | recording of searches, continuing after an interruption, activity log, protection against a second instance |
 | 0.4.0 | control during the search: status, watch, pause, resume, restart, stop, quit |
