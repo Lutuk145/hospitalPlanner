@@ -215,6 +215,7 @@ class Computation(threading.Thread):
         self.config = config
         self.on_end = on_end
         self.journal = journal or Journal()
+        self.path = self.journal.path
         self.counts = history.counts if history else {}
         self.positions = history.positions if history else {}
         self.rosters = history.rosters if history else []

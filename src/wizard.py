@@ -36,7 +36,7 @@ SENTENCES = (
 
 
 class Cancelled(Exception):
-    """Enter was pressed at a question that has no default answer."""
+    """Enter was pressed at a question that has no default answer, or a command cannot go on. It may have a text."""
 
 
 def read_answer():

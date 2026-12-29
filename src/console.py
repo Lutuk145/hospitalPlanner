@@ -8,10 +8,13 @@ from functools import partial
 from pathlib import Path
 
 from config import VERSION, ConfigError, load
-from describe import describe_config, describe_roster, describe_table, number_lines
+from describe import (describe_config, describe_share, describe_table, describe_totals, number_lines,
+                      roster_rows)
 from ethics import risks
+from export import EXPORTS, write_calendars, write_csv
 from journal import History, Journal, journals, new_path, read_ends
 from parallel import FINISHED, Computation
+from rating import ranking
 from verify import assignment_count, brute_force, violations
 from wizard import Cancelled, agree, ask, create, edit, print_errors, to_index
 
@@ -19,7 +22,7 @@ CONFIGS = Path(__file__).resolve().parent.parent / "config"
 """Folder of the commands load and save."""
 
 SHOWN_ROSTERS = 10
-"""Number of rosters printed by the results command."""
+"""Number of the best rosters listed by the results command."""
 
 PROOF_LIMIT = 100_000
 """Highest number of assignments for which the result is compared with brute force."""
@@ -45,8 +48,8 @@ ENDINGS = {
 }
 """Explanations of Computation.ending and History.ending."""
 
-NUMBERED = ("continue", "results", "log")
-"""Commands that accept the number of a recorded search."""
+NUMBERED = ("continue", "results", "log", "roster", "csv", "ics")
+"""Commands that accept a number: the first three of a recorded search, the others of a roster."""
 
 
 class Console:
@@ -54,6 +57,7 @@ class Console:
 
     computation is the last search started in this window, None before the first one. It keeps its own configuration,
     config is the one for the next start.
+    shown is the search whose rosters the user is looking at, a Computation or a History.
     accepted is the configuration without search settings whose risks the user agreed with.
     unsaved is True after a change that is not in any file.
     """
@@ -67,6 +71,7 @@ class Console:
         self.config = config
         self.folder = folder
         self.computation = None
+        self.shown = None
         self.accepted = None
         self.unsaved = False
         self.commands = {
@@ -82,8 +87,11 @@ class Console:
             "resume": (self.resume, "continue the suspended search"),
             "restart": (self.restart, "throw the search away and start again from the beginning"),
             "stop": (self.stop, "end the search and keep the rosters found so far"),
-            "results": (self.results, f"show the first {SHOWN_ROSTERS} rosters and their check, "
-                                      "results 3 shows those of search 3"),
+            "results": (self.results, f"list the {SHOWN_ROSTERS} best rosters and check all, "
+                                      "results 3 lists those of search 3"),
+            "roster": (self.roster, "show the best roster of the last results, roster 5 shows roster 5"),
+            "csv": (self.csv, "save the best roster for Excel, csv 5 saves roster 5"),
+            "ics": (self.ics, "save the best roster as calendars for the doctors' phones, ics 5 saves roster 5"),
             "continue": (self.continue_search, "go on with the last interrupted search, continue 3 with search 3"),
             "log": (self.log, "list all recorded searches, log 3 shows the processes and events of search 3"),
             "help": (self.help, "show this list"),
@@ -98,8 +106,8 @@ class Console:
             while (line := input("> ").strip().lower()) != "quit":
                 try:
                     self.execute(line)
-                except Cancelled:
-                    print("Cancelled, nothing was changed.")
+                except Cancelled as reason:
+                    print(str(reason) or "Cancelled, nothing was changed.")
                 except ConfigError as error:
                     print_errors(error)
         except (KeyboardInterrupt, EOFError):
@@ -110,7 +118,7 @@ class Console:
     def execute(self, line):
         """Run one command.
 
-        :param line: command in lower case, with a number of a search where it is allowed
+        :param line: command in lower case, with a number where it is allowed
         """
         command, _, number = line.partition(" ")
         if command in self.commands and not number:
@@ -231,6 +239,7 @@ class Console:
     def launch(self, journal, history=None):
         """Start a Computation and warn when it is not being recorded. The parameters are described there."""
         self.computation = Computation(self.config, self.announce, journal, history)
+        self.shown = self.computation
         self.computation.start()
         self.warn()
 
@@ -449,7 +458,9 @@ class Console:
             print(f"\nAll events are in {history.path}")
 
     def results(self, number=None):
-        """Print the first stored rosters, the check of all stored ones and the state of the search.
+        """List the best stored rosters, check all stored ones and print the state of the search.
+
+        The commands roster, csv and ics then work with this search.
 
         A complete search of a small problem is also compared with brute force.
 
@@ -461,9 +472,15 @@ class Console:
             if number is None:
                 print("No search has been started in this window. Use log for the list of recorded searches.")
             return
+        self.shown = computation
         config, rosters = computation.config, list(computation.rosters)
-        for number, roster in enumerate(rosters[:SHOWN_ROSTERS], 1):
-            print(f"\nRoster {number}:\n{describe_roster(config, roster)}")
+        if rosters:
+            rows = [["roster", "shifts as wished", "fewest shifts of a doctor", "most shifts of a doctor"]]
+            for number, rating in ranking(config, rosters)[:SHOWN_ROSTERS]:
+                rows.append([str(number), describe_share(rating.fulfilled, rating.wished),
+                             str(rating.least), str(rating.most)])
+            print(f"\nBest of the {len(rosters):,} stored rosters:\n{describe_table(rows)}\n"
+                  f"Use roster {rows[1][0]} to see the first of them, csv {rows[1][0]} or ics {rows[1][0]} to save it.")
         broken = sum(bool(violations(config, roster)) for roster in rosters)
         print(f"\n{self.summary(computation)}\nStored rosters that break a rule: {broken}")
         total = assignment_count(config)
@@ -471,3 +488,56 @@ class Console:
             valid = sum(1 for _ in brute_force(config))
             verdict = "matches" if valid == computation.count() else "DOES NOT MATCH"
             print(f"Proof of completeness: brute force tried all {total} assignments, {valid} are valid, {verdict}.")
+
+    def choose_roster(self, number):
+        """Find a stored roster of the search shown last.
+
+        :param number: number of the roster, None for the best stored one
+        :return: tuple of Config, the number and the roster
+        :raises Cancelled: with the reason why there is no such roster
+        """
+        rosters = list(self.shown.rosters) if self.shown else []
+        if not rosters:
+            raise Cancelled("There are no rosters to choose from. Use start, or results with the number of a search.")
+        if number is None:
+            number = ranking(self.shown.config, rosters)[0][0]
+        if not 1 <= number <= len(rosters):
+            raise Cancelled(f"There is no roster {number}. The stored ones have numbers from 1 to {len(rosters)}.")
+        return self.shown.config, number, rosters[number - 1]
+
+    def roster(self, number=None):
+        """Print one roster, the work of every doctor in it and the rules it breaks. See choose_roster."""
+        config, number, roster = self.choose_roster(number)
+        check = ", ".join(violations(config, roster)) or "no rule is broken"
+        print(f"\n{config.name}, roster {number}:\n{describe_table(roster_rows(config, roster))}\n\n"
+              f"{describe_totals(config, roster)}\n\nCheck: {check}")
+
+    def export(self, number, suffix, write):
+        """Save one roster to the folder EXPORTS and print where it is. Replacing an older export needs an agreement.
+
+        :param number: see choose_roster
+        :param suffix: end of the name of the file, empty for a folder
+        :param write: function that gets Config, the roster and the path
+        :return: result of write, None when nothing was saved
+        """
+        config, number, roster = self.choose_roster(number)
+        journal = self.shown.path
+        path = EXPORTS / f"search {int(journal.stem) if journal else 'unrecorded'} roster {number}{suffix}"
+        if path.exists() and not agree(f"{path} already exists. Replace it?"):
+            return None
+        try:
+            result = write(config, roster, path)
+        except OSError as error:
+            print(f"Roster {number} cannot be saved to {path}: {error.strerror}. Close it if it is open in Excel.")
+            return None
+        print(f"Roster {number} of {config.name} was saved to {path}")
+        return result
+
+    def csv(self, number=None):
+        """Save one roster as a table for Excel. See choose_roster."""
+        self.export(number, ".csv", write_csv)
+
+    def ics(self, number=None):
+        """Save one roster as a folder with a calendar for every doctor. See choose_roster."""
+        if idle := self.export(number, "", write_calendars):
+            print(f"Without any shift and without a calendar: {', '.join(idle)}")

@@ -53,7 +53,7 @@ class ConsoleTest(unittest.TestCase):
 
     def test_nothing_starts_by_itself(self):
         """No command except start and restart creates a search."""
-        for command in ("status", "watch", "pause", "resume", "stop", "results", "help"):
+        for command in ("status", "watch", "pause", "resume", "stop", "results", "help", "show"):
             with patch("builtins.input", return_value=""):
                 self.console.commands[command][0]()
         self.assertIsNone(self.console.computation)
@@ -260,6 +260,39 @@ class ConsoleTest(unittest.TestCase):
                 self.console.loop()
         self.assertIn("is not valid JSON", self.output.getvalue())
         self.assertEqual(self.console.config.name, "Jiří")
+
+    def test_rosters_and_exports(self):
+        """Numbers of rosters belong to the search shown last. Without a number the best roster is used."""
+        exports = self.console.folder / "export"
+        with patch("console.EXPORTS", exports):
+            with patch("builtins.input", side_effect=["roster", "csv 1", "ics", "quit"]):
+                self.console.loop()
+            self.assertEqual(self.output.getvalue().count("There are no rosters to choose from"), 3)
+            large, self.console.config = self.console.config, load(ROOT / "config" / "VO1.json")
+            self.console.start()
+            self.console.computation.join()
+            commands = ["results", "roster 5", "roster 0", "roster 4", "csv 4", "ics", "quit"]
+            with patch("builtins.input", side_effect=commands):
+                self.console.loop()
+            text = self.output.getvalue()
+            for expected in ("Best of the 4 stored rosters", "There is no roster 5", "There is no roster 0",
+                             "VO1 - Simple planning, roster 4", "Check: no rule is broken"):
+                self.assertIn(expected, text)
+            self.assertEqual(sorted(path.name for path in exports.iterdir()),
+                             ["search 1 roster 1", "search 1 roster 4.csv"])
+            self.console.config = large
+            self.start()
+            self.console.results(1)
+            table = exports / "search 1 roster 4.csv"
+            table.write_text("notes", encoding="utf-8")
+            with patch("builtins.input", return_value="n"):
+                self.console.csv(4)
+            self.assertEqual(table.read_text(encoding="utf-8"), "notes")
+            with patch("console.write_csv", side_effect=PermissionError(13, "Permission denied")):
+                self.console.csv(4)
+            self.assertIn("Permission denied. Close it", self.output.getvalue())
+            self.console.csv(3)
+            self.assertTrue((exports / "search 1 roster 3.csv").exists())
 
     def test_unexpected_error(self):
         """An error in the thread of the search is announced and the console stays usable."""

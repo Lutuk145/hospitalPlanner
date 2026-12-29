@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from math import comb
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 """Application version, raised with every finished stage. A search continues only in the version that started it."""
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
