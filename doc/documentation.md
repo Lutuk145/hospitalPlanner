@@ -77,7 +77,7 @@ flowchart LR
 | R5 | Mode LIMIT N, or all rosters when there are fewer | `mode` = `limit` | `test_limit`, `test_limit_above_total` |
 | R6 | Mode TIMEOUT X | `mode` = `timeout` | `test_timeout` |
 | R7 | Nothing is computed without a command | only `start`, `restart` and `continue` start a search | `test_nothing_starts_by_itself` |
-| R8 | State of the search and of every worker | `status`, `watch` | `test_pause_and_resume` |
+| R8 | State of the search and of every worker | `status`, `watch` | tried in a console, see [section 11](#11-testing-and-validation) |
 | R9 | Pause and resume | `pause`, `resume` | `test_pause_and_resume`, `test_pause_does_not_change_the_result` |
 | R10 | Restart from the beginning | `restart` | `test_restart` |
 | R11 | Immediate end of the application with all threads and processes | `quit`, Ctrl+C, closing the window | `test_quit`, `test_quit_in_the_wizard` |
@@ -221,6 +221,7 @@ flowchart TB
     solving -->|records| pipe
     pipe --> supervisor
     supervisor --> logs
+    supervisor <-->|"counters, stop"| memory
     commands --> logs
 ```
 
@@ -234,7 +235,7 @@ flowchart TB
 stateDiagram-v2
     [*] --> Preparing : start
     Preparing --> Running : workers started
-    Preparing --> Closed : a reason why no roster exists
+    Preparing --> Closed : no roster exists, restart
     Preparing --> Interrupted : quit, crash
     Running --> Suspended : pause
     Suspended --> Running : resume
@@ -244,7 +245,8 @@ stateDiagram-v2
     Running --> Closed : all tasks finished, restart
     Suspended --> Closed : restart
     Running --> Interrupted : quit, crash, killed worker
-    Suspended --> Interrupted : quit, crash
+    Suspended --> Interrupted : quit, crash, killed worker
+    Stopping --> Interrupted : quit, crash
     Interrupted --> Preparing : continue
     Closed --> [*]
 ```
@@ -274,19 +276,22 @@ sequenceDiagram
         W->>W: take a task under counter_lock
         W->>Sup: records through the pipe under send_lock
         Sup->>File: write the records
+        opt the user suspends the search
+            User->>Main: pause
+            Main->>W: clear the event running
+            W->>Sup: position, paused
+            User->>Main: resume
+            Main->>W: set the event running
+            W->>Sup: resumed
+        end
     end
-    User->>Main: pause
-    Main->>W: clear the event running
-    W->>Sup: position, paused
-    User->>Main: resume
-    Main->>W: set the event running
     W->>Sup: last record of every worker
     Sup->>W: join the processes
     Sup->>File: closing record
     Sup-->>User: announce the result
 ```
 
-*Sequence diagram of a search that was suspended once and then searched everything.*
+*Sequence diagram of a search that searches everything. The frame `opt` happens only when the user suspends it.*
 
 ### Work of one worker
 
@@ -304,7 +309,7 @@ flowchart TB
     step --> what{What happened?}
     what -- roster found --> quota{"Mode LIMIT and N already reached?"}
     quota -- yes --> request[Request a stop] --> finish
-    quota -- no --> count["Count the roster,<br>send it if it should be stored"] --> step
+    quota -- no --> count["Count the roster,<br>send it if it should be stored,<br>request a stop if it is the N-th"] --> step
     what -- 100 teams tried --> save["Send the position<br>every 3 s and before a pause"]
     save --> wait2[Wait while the search is suspended]
     wait2 --> stop2{Stop requested?}
@@ -642,6 +647,7 @@ on Windows 11 Pro with the processor AMD Ryzen 7 5800X3D (16 logical cores):
 
 The application was also started by `bin\start.bat` from a folder with a space in its name and controlled in a console window.
 The situations below gave the stated results and no process was left after `quit`.
+During VT2 `status` and `watch` showed 16 workers in the state `working`, after `pause` in the state `paused`, and `resume` and `stop` worked as described.
 
 ### How the correctness is ensured
 
