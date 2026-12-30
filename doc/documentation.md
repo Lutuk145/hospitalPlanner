@@ -41,8 +41,8 @@ The user is the person who plans the shifts of a department. The doctors only re
 
 ```mermaid
 flowchart LR
-    planner["👤 Shift planner"]
-    doctor["👤 Doctor"]
+    planner["Shift planner"]
+    doctor["Doctor"]
     subgraph app["Hospital shift planner"]
         enter(["Enter or change a hospital and its rules"])
         files(["Load and save a configuration"])
