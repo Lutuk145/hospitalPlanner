@@ -1,4 +1,7 @@
-"""Command line entry point of the hospital shift planner."""
+"""Command line entry point of the hospital shift planner.
+
+Author: Lukáš Knejzlík
+"""
 
 import sys
 

@@ -1,4 +1,7 @@
-"""Files with one roster: a table for Excel and calendars for the phones of the doctors."""
+"""Files with one roster: a table for Excel and calendars for the phones of the doctors.
+
+Author: Lukáš Knejzlík
+"""
 
 import csv
 import re

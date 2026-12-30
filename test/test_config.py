@@ -1,4 +1,7 @@
-"""Tests of configuration parsing and validation."""
+"""Tests of configuration parsing and validation.
+
+Author: Lukáš Knejzlík
+"""
 
 import copy
 import json

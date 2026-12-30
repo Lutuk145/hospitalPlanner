@@ -1,4 +1,7 @@
-"""Tests of the comparison of rosters and of the exported files."""
+"""Tests of the comparison of rosters and of the exported files.
+
+Author: Lukáš Knejzlík
+"""
 
 import csv
 import re

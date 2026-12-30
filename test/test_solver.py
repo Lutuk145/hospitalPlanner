@@ -1,4 +1,7 @@
-"""Tests of the solver against the independent checker and brute force."""
+"""Tests of the solver against the independent checker and brute force.
+
+Author: Lukáš Knejzlík
+"""
 
 import random
 import sys

@@ -1,4 +1,7 @@
-"""Tests of the journal: continuing after an interruption at any moment, a killed application, the folder lock."""
+"""Tests of the journal: continuing after an interruption at any moment, a killed application, the folder lock.
+
+Author: Lukáš Knejzlík
+"""
 
 import json
 import subprocess

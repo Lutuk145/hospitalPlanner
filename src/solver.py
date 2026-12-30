@@ -1,4 +1,7 @@
-"""Backtracking search for admissible rosters. Runs in one process, parallel.py divides the work."""
+"""Backtracking search for admissible rosters. Runs in one process, parallel.py divides the work.
+
+Author: Lukáš Knejzlík
+"""
 
 import random
 from collections import Counter, deque

@@ -1,4 +1,7 @@
-"""Plain sentences describing a parsed configuration."""
+"""Plain sentences describing a parsed configuration.
+
+Author: Lukáš Knejzlík
+"""
 
 from config import WEEKDAYS
 from rating import totals

@@ -1,4 +1,7 @@
-"""Questions that create or change a configuration. The answers are written in the same form as the JSON file."""
+"""Questions that create or change a configuration. The answers are written in the same form as the JSON file.
+
+Author: Lukáš Knejzlík
+"""
 
 import copy
 from datetime import date, timedelta

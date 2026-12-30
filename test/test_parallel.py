@@ -1,4 +1,7 @@
-"""Tests of the parallel search: completeness, no duplicates, modes and a killed worker."""
+"""Tests of the parallel search: completeness, no duplicates, modes and a killed worker.
+
+Author: Lukáš Knejzlík
+"""
 
 import sys
 import threading

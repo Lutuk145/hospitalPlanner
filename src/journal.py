@@ -2,6 +2,8 @@
 
 A journal is a text file with one JSON object (record) per line. Lines are only added, never changed.
 Whatever part of the end is lost in a crash, the remaining lines describe a correct earlier state.
+
+Author: Lukáš Knejzlík
 """
 
 import json

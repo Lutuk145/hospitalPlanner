@@ -1,4 +1,7 @@
-"""Tests of the warnings about harmful configurations."""
+"""Tests of the warnings about harmful configurations.
+
+Author: Lukáš Knejzlík
+"""
 
 import unittest
 

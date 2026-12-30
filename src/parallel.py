@@ -1,4 +1,7 @@
-"""Parallel search: worker processes, their synchronization and the collection of rosters."""
+"""Parallel search: worker processes, their synchronization and the collection of rosters.
+
+Author: Lukáš Knejzlík
+"""
 
 import ctypes
 import multiprocessing

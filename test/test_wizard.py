@@ -1,4 +1,7 @@
-"""Tests of the questions: the situations from the assignment are entered in the same way as by a user."""
+"""Tests of the questions: the situations from the assignment are entered in the same way as by a user.
+
+Author: Lukáš Knejzlík
+"""
 
 import contextlib
 import io

@@ -1,4 +1,7 @@
-"""Commands that control the search while it is running."""
+"""Commands that control the search while it is running.
+
+Author: Lukáš Knejzlík
+"""
 
 import json
 import os

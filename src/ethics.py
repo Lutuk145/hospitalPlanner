@@ -1,4 +1,7 @@
-"""Warnings about configurations that can be searched, but would harm the doctors or the patients."""
+"""Warnings about configurations that can be searched, but would harm the doctors or the patients.
+
+Author: Lukáš Knejzlík
+"""
 
 from describe import describe_days
 from solver import Solver

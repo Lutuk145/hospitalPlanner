@@ -1,4 +1,7 @@
-"""Independent check of rosters. Shares no rule code with the solver, so that one can test the other."""
+"""Independent check of rosters. Shares no rule code with the solver, so that one can test the other.
+
+Author: Lukáš Knejzlík
+"""
 
 from itertools import chain, combinations, product
 from math import comb, prod

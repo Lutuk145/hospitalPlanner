@@ -1,4 +1,7 @@
-"""Comparison of admissible rosters: fulfilled wishes and evenly divided work."""
+"""Comparison of admissible rosters: fulfilled wishes and evenly divided work.
+
+Author: Lukáš Knejzlík
+"""
 
 from collections import Counter
 from dataclasses import dataclass

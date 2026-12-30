@@ -1,4 +1,7 @@
-"""Tests of the control during the search: pause, resume, stop, restart and quit."""
+"""Tests of the control during the search: pause, resume, stop, restart and quit.
+
+Author: Lukáš Knejzlík
+"""
 
 import contextlib
 import io

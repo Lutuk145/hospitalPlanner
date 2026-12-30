@@ -1,4 +1,7 @@
-"""Hospital configuration: data model, JSON loading and validation."""
+"""Hospital configuration: data model, JSON loading and validation.
+
+Author: Lukáš Knejzlík
+"""
 
 import json
 import os
@@ -7,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from math import comb
 
-VERSION = "0.7.0"
+VERSION = "1.0.0"
 """Application version, raised with every finished stage. A search continues only in the version that started it."""
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
