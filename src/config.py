@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from math import comb
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 """Application version, raised with every finished stage. A search continues only in the version that started it."""
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -235,12 +235,13 @@ def _text(data, key):
     return value.strip()
 
 
-def _choices(data, key, allowed):
+def _choices(data, key, allowed, message="'{key}' contains an unknown value: {unknown}. Allowed: {known}."):
     """Read a list of values chosen from allowed. A missing field selects everything.
 
     :param data: JSON object
     :param key: field name
     :param allowed: iterable of accepted values
+    :param message: text of the error, {key}, {unknown} and {known} are filled in
     :return: tuple without duplicates, in the order used in JSON
     :raises ConfigError: when the list is empty or contains an unknown value
     """
@@ -252,7 +253,7 @@ def _choices(data, key, allowed):
     unknown = [str(value) for value in values if value not in allowed]
     if unknown:
         known = ", ".join(str(value) for value in allowed)
-        raise ConfigError([f"'{key}' contains an unknown value: {', '.join(unknown)}. Allowed: {known}."])
+        raise ConfigError([message.format(key=key, unknown=", ".join(unknown), known=known)])
     return tuple(dict.fromkeys(values))
 
 
@@ -285,8 +286,9 @@ def select_days(selector, start, length):
         return frozenset(range(length))
     _check_fields(selector, set(), DAY_FIELDS)
     weekdays = _choices(selector, "weekdays", WEEKDAYS)
-    weeks = _choices(selector, "weeks", range(1, week_number(start, length - 1) + 1))
     end = start + timedelta(days=length - 1)
+    weeks = _choices(selector, "weeks", range(1, week_number(start, length - 1) + 1),
+                     f"there is no week {{unknown}} in the planning period {start} to {end}. Its weeks: {{known}}.")
     first = _date(selector["from"], "from") if "from" in selector else start
     last = _date(selector["to"], "to") if "to" in selector else end
     if first > last:

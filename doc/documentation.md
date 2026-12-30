@@ -7,7 +7,7 @@
 | Contact | lukas.knej@gmail.com |
 | School | Střední průmyslová škola elektrotechnická, Praha 2, Ječná 30 (SPŠE Ječná) |
 | Date | 30 December 2026 |
-| Version | 1.0.0 |
+| Version | 1.0.1 |
 | Repository | https://github.com/Lutuk145/hospitalPlanner |
 
 This is a school project for the subject PV.
@@ -605,6 +605,7 @@ The exit code is 0 after `quit` and 1 when the application did not start. `start
 | Second instance from the same folder | `The application is already running from this folder.`, exit code 1 | use the open window, or copy the application to another folder |
 | Configuration file is missing, is not JSON or UTF-8 | names the file, for JSON also the line and column; exit code 1 at the start | correct the path or the file |
 | Wrong value, unknown or missing field | lists all errors with the section and the number of the item, for example `rules 2: 'min' is greater than 'max'.` | correct the named items |
+| Week outside of the planning period | `there is no week 2 in the planning period 2027-01-04 to 2027-01-05. Its weeks: 1.` | choose one of the listed weeks, or make the period longer in `edit`, `name and period` |
 | Item without effect | `WARNING: ... no selected day lies in the planning period`, the configuration is used | check the dates |
 | Too many possible teams for one shift | refuses the configuration with the number of teams | reduce the range of the number of doctors |
 | Wrong answer to a question | explains the reason and asks again | answer again, Enter cancels |
@@ -644,6 +645,8 @@ on Windows 11 Pro with the processor AMD Ryzen 7 5800X3D (16 logical cores):
 |---|---|---|
 | 3.14.6 | 88 of 88 | 94 s |
 | 3.10.11 | 88 of 88 | 101 s |
+
+Version 1.0.1 changes only one message. It passed 88 of 88 tests on Python 3.14.6, the tests on Python 3.10 were not repeated.
 
 The application was also started by `bin\start.bat` from a folder with a space in its name and controlled in a console window.
 The situations below gave the stated results and no process was left after `quit`.
@@ -715,6 +718,7 @@ Specifications: [JSON (RFC 8259)](https://www.rfc-editor.org/rfc/rfc8259), [iCal
 
 | Version | Changes |
 |---|---|
+| 1.0.1 | clear message about a week outside of the planning period |
 | 1.0.0 | documentation with UML diagrams, licence, authorship of every file, tests on Python 3.10 |
 | 0.7.0 | list of the best rosters, one roster in detail, fulfilled wishes, export to CSV and to calendars, stronger influence of wishes on the search |
 | 0.6.0 | entering and changing a situation step by step, change of the rules during a search, warnings about harmful plans, range of the number of doctors |

@@ -113,6 +113,7 @@ class InvalidConfigTest(unittest.TestCase):
             ({"type": "count", "max": 1, "doctors": ["Karel"]}, "Karel"),
             ({"type": "count", "max": 1, "doctors": []}, "doctors"),
             ({"type": "count", "max": 1, "days": {"weekdays": ["monday"]}}, "monday"),
+            ({"type": "count", "max": 1, "days": {"weeks": [3]}}, "no week 3 in the planning period 2027-01-04 to"),
             ({"type": "count", "max": 1, "days": {"from": "2027-01-09", "to": "2027-01-05"}}, "from"),
             ({"type": "succession", "first": ["night"], "next": "day"}, "first"),
             ({"type": "not_together", "doctors": ["Adam", "Adam"]}, "two"),

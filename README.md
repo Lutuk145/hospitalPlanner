@@ -9,7 +9,7 @@ The search runs in several processes at the same time and can be controlled whil
 | Author | Lukáš Knejzlík, class C4b |
 | Contact | lukas.knej@gmail.com |
 | School | Střední průmyslová škola elektrotechnická, Praha 2, Ječná 30 |
-| Version | 1.0.0 |
+| Version | 1.0.1 |
 | Type | School project |
 
 **The whole documentation is in [doc/documentation.md](doc/documentation.md):** requirements, UML diagrams, parallel processing,
